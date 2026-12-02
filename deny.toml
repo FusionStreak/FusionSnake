@@ -7,11 +7,10 @@ version = 2
 # Report yanked crates without failing: they are often transitive and outside
 # this repository's control.
 yanked = "warn"
-ignore = [
-    # Transitive-only advisories currently not directly upgradable from this repository.
-    # Remove each ignore once upstream dependency graph moves to a fixed version.
-    { id = "RUSTSEC-2026-0258", reason = "h2: transitive, no direct upgrade" },
-]
+# Transitive-only advisories not directly upgradable from this repository.
+# Each entry needs a `reason`; remove it once the dependency graph moves to a
+# fixed version. Prefer dropping the feature that pulls the crate in, if unused.
+ignore = []
 
 [licenses]
 version = 2
