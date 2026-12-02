@@ -822,7 +822,7 @@ dependencies = [
 
 [[package]]
 name = "fusion-arena"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "clap",
  "fusion-engine-standard",
@@ -832,7 +832,7 @@ dependencies = [
 
 [[package]]
 name = "fusion-core"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "fusion-models",
  "serde",
@@ -841,7 +841,7 @@ dependencies = [
 
 [[package]]
 name = "fusion-engine-standard"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "criterion",
  "fusion-core",
@@ -855,7 +855,7 @@ dependencies = [
 
 [[package]]
 name = "fusion-models"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -864,7 +864,7 @@ dependencies = [
 
 [[package]]
 name = "fusion-snake"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "actix-cors",
  "actix-web",
