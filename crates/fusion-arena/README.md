@@ -2,7 +2,7 @@
 
 Offline match harness for measuring FusionSnake engines. Run it on a development machine, not on the server hosting the live snake, because it uses as much CPU as it is given.
 
-To tune the `standard` engine, follow **[TUNING.md](./TUNING.md)**. It explains how the system works and walks through a run from start to live deployment. This page is a command reference.
+To tune the `standard` engine, follow **[TUNING.md](./TUNING.md)**. It explains how the system works and walks through a run from start to live deployment. This page is a command reference. To run a tuning job on a temporary cloud instance instead of your own machine, see [cloud/](./cloud/README.md).
 
 ## Commands
 

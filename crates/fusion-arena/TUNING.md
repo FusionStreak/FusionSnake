@@ -125,6 +125,8 @@ The default run plays 39,600 games and is likely to take several hours. Use the 
 | `--sigma` | 0.3 | Larger initial steps. Lower it to refine known-good params |
 | `--seed` | 1 | Changes the run. Keep it below 900 to avoid the default `promote` seeds |
 
+To run this on a temporary OVHcloud instance that uploads the results and deletes itself, see [cloud/README.md](./cloud/README.md).
+
 #### Reading the output
 
 ```text
