@@ -11,3 +11,6 @@ scratch/
 
 # Tuning output
 /runs
+
+# Cloud tuning settings (contain secrets)
+/crates/fusion-arena/cloud/*.env
