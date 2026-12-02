@@ -13,4 +13,5 @@ services:
     environment:
       - RUST_LOG=info
       - DATABASE_URL=sqlite:/data/fusion_snake.db
+      - STANDARD_ENGINE_PARAMS_FILE=/data/engines/standard/params.json # Persist tuned params
       - API_KEY=${API_KEY:-}

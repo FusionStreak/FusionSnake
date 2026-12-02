@@ -130,7 +130,7 @@ Then register it in [`EngineRegistry`](./src/engine_registry.rs): add a field, p
 | --- | --- | --- |
 | `PORT` | `6666` | HTTP listen port |
 | `RUST_LOG` | `info` | Log level |
-| `DATABASE_URL` | `sqlite:./data/fusion_snake.db` | SQLite path (WAL mode) |
+| `DATABASE_URL` | `sqlite:./data/fusion_snake.db` | SQLite path (WAL mode). Its directory is also where engines keep their files (e.g. params) by default |
 | `API_KEY` | _(unset)_ | Protects training and config endpoints. Unset means auth is disabled (dev only) |
 
 Engines may define their own variables; see each engine's README (e.g. [standard](./crates/fusion-engine-standard/README.md#configuration)).
