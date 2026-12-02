@@ -5,8 +5,9 @@
 //! training pipeline can push optimised values at runtime via
 //! `POST /standard/config`.
 //!
-//! On startup the snake tries to load `./data/engines/standard/params.json`
-//! (or `PARAMS_FILE` / `STANDARD_ENGINE_PARAMS_FILE` override). If the file is
+//! On startup the snake tries to load `engines/standard/params.json` inside
+//! the database directory (see [`params_file_path`]), or the
+//! `STANDARD_ENGINE_PARAMS_FILE` / `PARAMS_FILE` override. If the file is
 //! missing or corrupt it falls back to [`HeuristicParams::default()`] which
 //! mirrors the original hard-coded values.
 
@@ -189,23 +190,34 @@ impl HeuristicParams {
 /// take an exclusive `write()` lock and persist to disk.
 pub type SharedParams = Arc<RwLock<HeuristicParams>>;
 
-/// Engine-specific default path for persisted standard-engine parameters.
-pub const STANDARD_ENGINE_PARAMS_FILE: &str = "./data/engines/standard/params.json";
-/// Backward-compat alias retained for existing callers.
-pub const PARAMS_FILE: &str = STANDARD_ENGINE_PARAMS_FILE;
-const LEGACY_PARAMS_FILE_CANDIDATES: [&str; 2] = ["./data/params.json", "/data/params.json"];
+/// Default params-file location, relative to [`fusion_core::data_dir()`].
+pub const STANDARD_ENGINE_PARAMS_SUBPATH: &str = "engines/standard/params.json";
+/// Older params-file locations, copied to the current path on first start.
+/// `./data/engines/standard/params.json` was the default before it followed
+/// the database directory.
+const LEGACY_PARAMS_FILE_CANDIDATES: [&str; 3] = [
+    "./data/engines/standard/params.json",
+    "./data/params.json",
+    "/data/params.json",
+];
 
 /// Resolve the params-file path from env vars with backward compatibility.
 ///
 /// Lookup order:
 /// 1. `STANDARD_ENGINE_PARAMS_FILE`
 /// 2. `PARAMS_FILE` (legacy global name)
-/// 3. [`STANDARD_ENGINE_PARAMS_FILE`]
+/// 3. [`STANDARD_ENGINE_PARAMS_SUBPATH`] inside [`fusion_core::data_dir()`]
+///    (the directory of the `DATABASE_URL` SQLite file, else `./data`)
 #[must_use]
 pub fn params_file_path() -> String {
     std::env::var("STANDARD_ENGINE_PARAMS_FILE")
         .or_else(|_| std::env::var("PARAMS_FILE"))
-        .unwrap_or_else(|_| STANDARD_ENGINE_PARAMS_FILE.to_string())
+        .unwrap_or_else(|_| {
+            fusion_core::data_dir()
+                .join(STANDARD_ENGINE_PARAMS_SUBPATH)
+                .to_string_lossy()
+                .into_owned()
+        })
 }
 
 fn should_attempt_legacy_migration() -> bool {
@@ -233,17 +245,19 @@ fn migrate_legacy_params_file(target_path: &Path) {
             return;
         }
 
-        match std::fs::rename(legacy_path, target_path) {
-            Ok(()) => {
+        // Copy rather than move: the legacy file may sit on a mounted volume
+        // while the target does not, and moving it would lose it.
+        match std::fs::copy(legacy_path, target_path) {
+            Ok(_) => {
                 info!(
-                    "Migrated standard engine params from {} to {}",
+                    "Copied standard engine params from {} to {}",
                     legacy_path.display(),
                     target_path.display()
                 );
             }
             Err(e) => {
                 warn!(
-                    "Could not migrate params file {} -> {}: {e}",
+                    "Could not copy params file {} -> {}: {e}",
                     legacy_path.display(),
                     target_path.display()
                 );
@@ -254,7 +268,7 @@ fn migrate_legacy_params_file(target_path: &Path) {
 }
 
 /// Create the shared parameter store.
-/// Tries to load from `PARAMS_FILE`, falling back to `Default`.
+/// Tries to load from [`params_file_path`], falling back to `Default`.
 /// If no file exists, persists the defaults immediately so they survive
 /// the next redeploy without requiring a trainer push first.
 #[must_use]

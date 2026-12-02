@@ -61,11 +61,11 @@ benches/
 
 All scoring constants live in [`HeuristicParams`](./src/heuristic_params.rs). Never hard-code a new constant in `evaluation.rs` or `search.rs`. Add a field with a doc comment, give it a value in `Default` (the baseline behaviour), and add bounds to `validate()` if needed.
 
-**Persistence.** On startup the engine loads its params file and falls back to `HeuristicParams::default()` if the file is missing or invalid. If no env override is set and the default path doesn't exist, a legacy `./data/params.json` or `/data/params.json` is migrated to the new path.
+**Persistence.** On startup the engine loads its params file and falls back to `HeuristicParams::default()` if the file is missing or invalid. By default the file sits in the same directory as the SQLite database, so `DATABASE_URL=sqlite:/data/fusion_snake.db` gives `/data/engines/standard/params.json`, and params persist wherever the database does. If no env override is set and the default path doesn't exist, the first existing legacy file (`./data/engines/standard/params.json`, `./data/params.json`, then `/data/params.json`) is copied to the new path. The legacy file is left in place.
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `STANDARD_ENGINE_PARAMS_FILE` | `./data/engines/standard/params.json` | Params file path |
+| `STANDARD_ENGINE_PARAMS_FILE` | `<DB dir>/engines/standard/params.json` | Params file path. `<DB dir>` is the directory of the `DATABASE_URL` SQLite file, or `./data` if that is unset |
 | `PARAMS_FILE` | _(unset)_ | Legacy alias, used when `STANDARD_ENGINE_PARAMS_FILE` is unset |
 
 **Runtime tuning** (requires `X-API-Key`). Updates are validated, written to disk, then swapped into the shared `Arc<RwLock<HeuristicParams>>`, so the next move uses them:
