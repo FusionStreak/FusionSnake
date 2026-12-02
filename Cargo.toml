@@ -26,7 +26,18 @@ A simple Battlesnake written in Rust
 """
 
 [dependencies]
-actix-web = "^4.14"
+# Default features minus `cookies` and `http2`. The server sets no cookies and
+# serves plain HTTP/1.1 (TLS terminates at the proxy), so dropping them removes
+# the `cookie` and `h2` crates, and their advisories, from the build.
+actix-web = { version = "^4.14", default-features = false, features = [
+    "macros",
+    "compress-brotli",
+    "compress-gzip",
+    "compress-zstd",
+    "unicode",
+    "compat",
+    "ws",
+] }
 actix-cors = "^0.7"
 tokio = { version = "^1", features = ["sync", "fs", "io-util"] }
 futures-util = "^0.3"
