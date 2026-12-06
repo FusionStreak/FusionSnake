@@ -1102,11 +1102,96 @@ pub async fn get_training_summary(
     summary
 }
 
+/// Optional filters shared by the outcome-based stats queries.
+#[derive(Default, Clone, Copy)]
+pub struct OutcomeFilter<'a> {
+    pub engine: Option<&'a str>,
+    /// A `GameSource::as_str()` value.
+    pub source: Option<&'a str>,
+    /// A `GameType::as_str()` value.
+    pub game_type: Option<&'a str>,
+}
+
+/// Per-(engine, params hash[, version]) win/loss comparison.
+///
+/// Rows with a NULL `params_hash` (legacy data) group together as one
+/// "unknown" row. With `merge_versions` the engine version is ignored and
+/// reported as `None`.
+#[allow(clippy::cast_precision_loss)]
+pub async fn get_params_comparison(
+    pool: &SqlitePool,
+    filter: &OutcomeFilter<'_>,
+    merge_versions: bool,
+) -> Result<responses::ParamsComparisonResponse, String> {
+    match sqlx::query(
+        r"
+        SELECT engine, params_hash,
+               CASE WHEN ?4 THEN NULL ELSE engine_version END AS version_key,
+               COUNT(*) AS games,
+               COALESCE(SUM(won), 0) AS wins,
+               COALESCE(SUM(CASE WHEN won = 0 AND is_draw = 0 THEN 1 ELSE 0 END), 0) AS losses,
+               COALESCE(SUM(is_draw), 0) AS draws,
+               COALESCE(AVG(total_turns), 0.0) AS avg_turns,
+               COALESCE(AVG(max_length_reached), 0.0) AS avg_max_length,
+               MIN(recorded_at) AS first_played,
+               MAX(recorded_at) AS last_played
+        FROM outcomes
+        WHERE (?1 IS NULL OR engine = ?1)
+          AND (?2 IS NULL OR source = ?2)
+          AND (?3 IS NULL OR game_type = ?3)
+        GROUP BY engine, params_hash, version_key
+        ORDER BY last_played DESC
+        ",
+    )
+    .bind(filter.engine)
+    .bind(filter.source)
+    .bind(filter.game_type)
+    .bind(merge_versions)
+    .fetch_all(pool)
+    .await
+    {
+        Ok(rows) => {
+            let data: Vec<responses::ParamsComparisonRow> = rows
+                .iter()
+                .map(|r| {
+                    let games: i64 = r.get("games");
+                    let wins: i64 = r.get("wins");
+                    let win_rate = if games > 0 {
+                        wins as f64 / games as f64 * 100.0
+                    } else {
+                        0.0
+                    };
+                    responses::ParamsComparisonRow {
+                        engine: r.get("engine"),
+                        params_hash: r.get("params_hash"),
+                        engine_version: r.get("version_key"),
+                        games,
+                        wins,
+                        losses: r.get("losses"),
+                        draws: r.get("draws"),
+                        win_rate,
+                        avg_turns: r.get("avg_turns"),
+                        avg_max_length: r.get("avg_max_length"),
+                        first_played: r.get("first_played"),
+                        last_played: r.get("last_played"),
+                    }
+                })
+                .collect();
+            let count = data.len();
+            Ok(responses::ParamsComparisonResponse { data, count })
+        }
+        Err(e) => {
+            error!("Failed to query params comparison: {e}");
+            Err("Failed to query params comparison".to_string())
+        }
+    }
+}
+
 /// Recent per-game stats for win-rate-over-time visualisation.
 #[allow(clippy::cast_precision_loss)]
 pub async fn get_stats_history(
     pool: &SqlitePool,
-    engine: Option<&str>,
+    filter: &OutcomeFilter<'_>,
     limit: i64,
 ) -> Result<responses::PaginatedStatsHistory, String> {
     match sqlx::query(
@@ -1122,16 +1207,22 @@ pub async fn get_stats_history(
             o.game_type,
             o.max_length_reached,
             o.recorded_at,
+            o.params_hash,
+            o.engine_version,
             -- running aggregates
             SUM(o.won) OVER (ORDER BY o.recorded_at ROWS UNBOUNDED PRECEDING) AS cumulative_wins,
             COUNT(*)   OVER (ORDER BY o.recorded_at ROWS UNBOUNDED PRECEDING) AS cumulative_games
         FROM outcomes o
-        WHERE ?1 IS NULL OR o.engine = ?1
+        WHERE (?1 IS NULL OR o.engine = ?1)
+          AND (?2 IS NULL OR o.source = ?2)
+          AND (?3 IS NULL OR o.game_type = ?3)
         ORDER BY o.recorded_at DESC
-        LIMIT ?2
+        LIMIT ?4
         ",
     )
-    .bind(engine)
+    .bind(filter.engine)
+    .bind(filter.source)
+    .bind(filter.game_type)
     .bind(limit)
     .fetch_all(pool)
     .await
@@ -1164,6 +1255,8 @@ pub async fn get_stats_history(
                             .into(),
                         max_length_reached: r.try_get("max_length_reached").unwrap_or(0),
                         recorded_at: r.get("recorded_at"),
+                        params_hash: r.try_get("params_hash").unwrap_or(None),
+                        engine_version: r.try_get("engine_version").unwrap_or(None),
                         cumulative_wins: cum_wins,
                         cumulative_games: cum_games,
                         cumulative_win_rate: format!("{win_rate:.1}"),
@@ -1309,5 +1402,164 @@ mod tests {
         let pool = memory_pool().await;
         run_migrations(&pool).await;
         run_migrations(&pool).await;
+    }
+
+    #[allow(clippy::too_many_arguments)] // test helper, mirrors the outcome columns
+    async fn seed(
+        pool: &SqlitePool,
+        engine: &str,
+        game_id: &str,
+        won: bool,
+        source: GameSource,
+        game_type: GameType,
+        hash: Option<u64>,
+        version: &'static str,
+    ) {
+        let record = OutcomeRecord::new(won, false, 100, 5, source, game_type, 7)
+            .attributed_to(hash, version);
+        insert_outcome(pool, engine, game_id, record).await;
+    }
+
+    #[actix_web::test]
+    async fn comparison_on_empty_db_is_empty() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        let rows = get_params_comparison(&pool, &OutcomeFilter::default(), false)
+            .await
+            .unwrap();
+        assert_eq!(rows.count, 0);
+    }
+
+    #[actix_web::test]
+    async fn comparison_splits_by_version_unless_merged() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        let (s, t) = (GameSource::OfficialArena, GameType::Duel);
+        seed(&pool, "standard", "g1", true, s, t, Some(0xa), "1.0.0").await;
+        seed(&pool, "standard", "g2", false, s, t, Some(0xa), "1.0.0").await;
+        seed(&pool, "standard", "g3", true, s, t, Some(0xa), "1.1.0").await;
+
+        let split = get_params_comparison(&pool, &OutcomeFilter::default(), false)
+            .await
+            .unwrap();
+        assert_eq!(split.count, 2);
+        let merged = get_params_comparison(&pool, &OutcomeFilter::default(), true)
+            .await
+            .unwrap();
+        assert_eq!(merged.count, 1);
+        assert_eq!(merged.data[0].games, 3);
+        assert_eq!(merged.data[0].wins, 2);
+        assert_eq!(merged.data[0].losses, 1);
+        assert!((merged.data[0].win_rate - 66.666).abs() < 0.01);
+        assert_eq!(merged.data[0].engine_version, None);
+    }
+
+    #[actix_web::test]
+    async fn comparison_filters_by_source_and_game_type() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        let h = Some(0xa);
+        seed(
+            &pool,
+            "standard",
+            "g1",
+            true,
+            GameSource::OfficialArena,
+            GameType::Duel,
+            h,
+            "1",
+        )
+        .await;
+        seed(
+            &pool,
+            "standard",
+            "g2",
+            true,
+            GameSource::Custom,
+            GameType::Standard,
+            h,
+            "1",
+        )
+        .await;
+
+        let f = OutcomeFilter {
+            source: Some("official_arena"),
+            ..Default::default()
+        };
+        assert_eq!(
+            get_params_comparison(&pool, &f, true).await.unwrap().data[0].games,
+            1
+        );
+        let f = OutcomeFilter {
+            game_type: Some("standard"),
+            ..Default::default()
+        };
+        assert_eq!(
+            get_params_comparison(&pool, &f, true).await.unwrap().data[0].games,
+            1
+        );
+    }
+
+    #[actix_web::test]
+    async fn comparison_groups_null_hash_as_unknown() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        let (s, t) = (GameSource::Custom, GameType::Duel);
+        seed(&pool, "standard", "g1", true, s, t, None, "1").await;
+        seed(&pool, "standard", "g2", false, s, t, None, "1").await;
+        let rows = get_params_comparison(&pool, &OutcomeFilter::default(), true)
+            .await
+            .unwrap();
+        assert_eq!(rows.count, 1);
+        assert_eq!(rows.data[0].params_hash, None);
+        assert_eq!(rows.data[0].games, 2);
+    }
+
+    #[actix_web::test]
+    async fn history_cumulative_counts_only_filtered_rows() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        let t = GameType::Duel;
+        seed(
+            &pool,
+            "standard",
+            "g1",
+            true,
+            GameSource::Custom,
+            t,
+            Some(0xa),
+            "1",
+        )
+        .await;
+        seed(
+            &pool,
+            "standard",
+            "g2",
+            true,
+            GameSource::Custom,
+            t,
+            Some(0xa),
+            "1",
+        )
+        .await;
+        seed(
+            &pool,
+            "standard",
+            "g3",
+            true,
+            GameSource::OfficialArena,
+            t,
+            Some(0xa),
+            "1",
+        )
+        .await;
+        let f = OutcomeFilter {
+            source: Some("official_arena"),
+            ..Default::default()
+        };
+        let h = get_stats_history(&pool, &f, 100).await.unwrap();
+        assert_eq!(h.count, 1);
+        assert_eq!(h.data[0].cumulative_games, 1);
+        assert_eq!(h.data[0].params_hash.as_deref(), Some("000000000000000a"));
     }
 }
