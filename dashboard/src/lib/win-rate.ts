@@ -15,3 +15,62 @@ export function rollingWinRate(wins: boolean[], window: number = LOW_SAMPLE_GAME
   }
   return out
 }
+
+/** One game on the win-rate chart, in chronological order. */
+export type GameLike = { t: number; won: boolean; hash: string | null }
+
+/** A maximal run of consecutive games with the same params hash; `end` is inclusive. */
+export type Run = { hash: string | null; start: number; end: number }
+
+/** Split games into consecutive runs of the same params hash. */
+export function paramsRuns(games: GameLike[]): Run[] {
+  const runs: Run[] = []
+  games.forEach((g, i) => {
+    const last = runs.at(-1)
+    if (last && last.hash === g.hash) last.end = i
+    else runs.push({ hash: g.hash, start: i, end: i })
+  })
+  return runs
+}
+
+/** Win rate (percent) and game count per params hash, pooling every run of that hash. */
+export function hashWinRates(games: GameLike[]): Map<string | null, { rate: number; games: number }> {
+  const tally = new Map<string | null, { wins: number; games: number }>()
+  for (const g of games) {
+    const t = tally.get(g.hash) ?? { wins: 0, games: 0 }
+    t.games++
+    if (g.won) t.wins++
+    tally.set(g.hash, t)
+  }
+  return new Map([...tally].map(([h, t]) => [h, { rate: (t.wins / t.games) * 100, games: t.games }]))
+}
+
+const CHART_COLORS = [1, 2, 3, 4, 5].map((n) => `var(--chart-${n})`)
+export const LEGACY_COLOR = 'var(--muted-foreground)'
+
+/** A colour per params hash, cycling the chart palette in first-seen order; legacy rows are grey. */
+export function hashColors(games: GameLike[]): Map<string | null, string> {
+  const colors = new Map<string | null, string>()
+  let next = 0
+  for (const g of games) {
+    if (colors.has(g.hash)) continue
+    colors.set(g.hash, g.hash === null ? LEGACY_COLOR : CHART_COLORS[next++ % CHART_COLORS.length])
+  }
+  return colors
+}
+
+/**
+ * Local-midnight ticks from the day containing `minT` through `maxT`, one per day,
+ * thinned evenly to at most `max` (always keeping the first).
+ */
+export function dayTicks(minT: number, maxT: number, max: number = 8): number[] {
+  const all: number[] = []
+  const d = new Date(minT)
+  d.setHours(0, 0, 0, 0)
+  while (d.getTime() <= maxT) {
+    all.push(d.getTime())
+    d.setDate(d.getDate() + 1)
+  }
+  const stride = Math.ceil(all.length / max)
+  return all.filter((_, i) => i % stride === 0)
+}
