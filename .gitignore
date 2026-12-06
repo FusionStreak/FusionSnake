@@ -14,3 +14,7 @@ scratch/
 
 # Cloud tuning settings (contain secrets)
 /crates/fusion-arena/cloud/*.env
+
+# Dashboard
+/dashboard/node_modules
+/dashboard/dist
