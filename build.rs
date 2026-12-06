@@ -2,7 +2,7 @@
 //! `src/dashboard.rs` can embed it.
 //!
 //! Modes, first match wins:
-//! 1. `SKIP_DASHBOARD_BUILD` set: write a placeholder `index.html`.
+//! 1. `SKIP_DASHBOARD_BUILD` set to a non-empty value other than `0`/`false`: write a placeholder `index.html`.
 //! 2. `DASHBOARD_DIST=<path>` set: copy that prebuilt directory (used by Docker).
 //! 3. Otherwise: `pnpm install --frozen-lockfile` then `pnpm build` in `dashboard/`.
 
@@ -71,6 +71,14 @@ fn run_pnpm(args: &[&str], dir: &Path) {
     );
 }
 
+/// True when `SKIP_DASHBOARD_BUILD` is set to a non-empty value other than `0` or `false`.
+fn skip_requested() -> bool {
+    env::var("SKIP_DASHBOARD_BUILD").is_ok_and(|v| {
+        let v = v.trim();
+        !(v.is_empty() || v == "0" || v.eq_ignore_ascii_case("false"))
+    })
+}
+
 fn main() {
     println!("cargo:rerun-if-env-changed=SKIP_DASHBOARD_BUILD");
     println!("cargo:rerun-if-env-changed=DASHBOARD_DIST");
@@ -88,13 +96,13 @@ fn main() {
     // rust-embed's `interpolate-folder-path` feature would pull in extra crates, so
     // generate the derive with the absolute path instead.
     let generated = format!(
-        "#[derive(rust_embed::Embed)]\n#[folder = {:?}]\nstruct Assets;\n",
+        "#[derive(Embed)]\n#[folder = {:?}]\nstruct Assets;\n",
         out.to_str().expect("OUT_DIR is not valid UTF-8")
     );
     fs::write(out.with_file_name("dashboard_assets.rs"), generated)
         .expect("failed to write dashboard_assets.rs");
 
-    if env::var_os("SKIP_DASHBOARD_BUILD").is_some() {
+    if skip_requested() {
         fs::write(out.join("index.html"), PLACEHOLDER).expect("failed to write placeholder");
     } else if let Some(dist) = env::var_os("DASHBOARD_DIST") {
         let dist = PathBuf::from(dist);

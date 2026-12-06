@@ -43,7 +43,7 @@ cargo bench -p fusion-engine-standard      # after touching search/evaluation/si
 
 Manual smoke test: run the server with throwaway state, e.g. `DATABASE_URL=sqlite:/tmp/fs/test.db STANDARD_ENGINE_PARAMS_FILE=/tmp/fs/params.json cargo run`. Then `POST` a Battlesnake `GameState` JSON to `/standard/start`, `/standard/move` and `/standard/end`. A `GameState` must include `game.ruleset.settings.royale` and `.squad`, or deserialization returns 400. Use `127.0.0.1` rather than `localhost` if another service might be bound on IPv6.
 
-**Dashboard build:** `build.rs` runs the pnpm build unless `SKIP_DASHBOARD_BUILD=1` (placeholder page; CI Rust jobs and Rust-only work) or `DASHBOARD_DIST=<dir>` (prebuilt, used by `src/Dockerfile`) is set. **shadcn-svelte CLI commands (`init`, `add <component>`, skills) are run by the user, never by agents.** Print the exact command and ask the user to run it.
+**Dashboard build:** `build.rs` runs the pnpm build unless `SKIP_DASHBOARD_BUILD=1` (any non-empty value other than `0`/`false`; placeholder page; CI Rust jobs and Rust-only work) or `DASHBOARD_DIST=<dir>` (prebuilt, used by `src/Dockerfile`) is set. **shadcn-svelte CLI commands (`init`, `add <component>`, skills) are run by the user, never by agents.** Print the exact command and ask the user to run it.
 
 ## Architecture rules
 
