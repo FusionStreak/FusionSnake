@@ -3,6 +3,7 @@
   import { apiGet, apiPost, UnauthorizedError } from '$lib/api'
   import { auth } from '$lib/auth.svelte'
   import { diffParams } from '$lib/params-diff'
+  import { mergeParams } from '$lib/params-import'
   import { shortHash } from '$lib/format'
   import { fieldsFromSchema, paramsSchemaName, type Field } from '$lib/params-schema'
   import type { ActiveGamesResponse, ParamsHistoryResponse, ParamsSetRecord, StatusResponse } from '$lib/types'
@@ -127,7 +128,8 @@
   }
 
   function loadPast(params: Record<string, unknown>, hash: string) {
-    working = params
+    // Older sets lack params added since; keep the current values for those.
+    working = mergeParams($state.snapshot(current!), params)
     loadedFrom = hash
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { importParams } from './params-import'
+import { importParams, mergeParams } from './params-import'
 import type { Field } from './params-schema'
 
 const fields: Field[] = [
@@ -65,5 +65,14 @@ describe('importParams', () => {
 
   test('empty input is rejected', () => {
     expect(importParams('   ', fields, working).ok).toBe(false)
+  })
+})
+
+describe('mergeParams', () => {
+  test('keeps current values for keys the loaded set predates, including nested ones', () => {
+    const current = { a: 1, added_later: 7, tier: { x: 1, y: 2 } }
+    const loaded = { a: 5, tier: { x: 9 } }
+    expect(mergeParams(current, loaded)).toEqual({ a: 5, added_later: 7, tier: { x: 9, y: 2 } })
+    expect(current).toEqual({ a: 1, added_later: 7, tier: { x: 1, y: 2 } })
   })
 })

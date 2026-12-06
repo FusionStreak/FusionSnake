@@ -61,17 +61,20 @@ export function hashColors(games: GameLike[]): Map<string | null, string> {
 }
 
 /**
- * Local-midnight ticks from the day containing `minT` through `maxT`, one per day,
- * thinned evenly to at most `max` (always keeping the first).
+ * Local-midnight ticks inside `[minT, maxT]`, one per day, thinned evenly to at most
+ * `max`. Never before the first game (explicit ticks are not clipped to the plot);
+ * a range with no midnight in it gets a single tick at `minT`.
  */
 export function dayTicks(minT: number, maxT: number, max: number = 8): number[] {
   const all: number[] = []
   const d = new Date(minT)
   d.setHours(0, 0, 0, 0)
+  if (d.getTime() < minT) d.setDate(d.getDate() + 1)
   while (d.getTime() <= maxT) {
     all.push(d.getTime())
     d.setDate(d.getDate() + 1)
   }
+  if (all.length === 0) return [minT]
   const stride = Math.ceil(all.length / max)
   return all.filter((_, i) => i % stride === 0)
 }

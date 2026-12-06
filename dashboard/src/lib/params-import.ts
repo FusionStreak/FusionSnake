@@ -37,6 +37,14 @@ function checkObject(fields: Field[], obj: Json, prefix: string, problems: strin
   }
 }
 
+/**
+ * Deep-merge `patch` over `base` without mutating either; keys missing from `patch`
+ * keep `base`'s values (e.g. params added after a recorded set was saved).
+ */
+export function mergeParams(base: Json, patch: Json): Json {
+  return merge(base, patch)
+}
+
 function merge(base: Json, patch: Json): Json {
   const out: Json = { ...base }
   for (const [k, v] of Object.entries(patch)) {
