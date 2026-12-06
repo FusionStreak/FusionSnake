@@ -14,8 +14,13 @@ export function isLowSample(games: number): boolean {
   return games < LOW_SAMPLE_GAMES
 }
 
+/** Parse a server timestamp. SQLite rows use `YYYY-MM-DD HH:MM:SS` (UTC, no zone), which `Date` would read as local time. */
+export function parseTime(s: string): Date {
+  return new Date(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(s) ? `${s.replace(' ', 'T')}Z` : s)
+}
+
 export function timeAgo(iso: string, now: Date = new Date()): string {
-  const secs = Math.max(0, Math.floor((now.getTime() - new Date(iso).getTime()) / 1000))
+  const secs = Math.max(0, Math.floor((now.getTime() - parseTime(iso).getTime()) / 1000))
   if (secs < 60) return `${secs}s ago`
   const mins = Math.floor(secs / 60)
   if (mins < 60) return `${mins}m ago`
