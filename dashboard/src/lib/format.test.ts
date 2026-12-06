@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { parseTime, arenaLink, isLowSample, shortHash, timeAgo } from './format'
+import { parseTime, arenaLink, isLowSample, percent, shortHash, timeAgo } from './format'
 
 describe('format', () => {
   test('arena link only for arena games', () => {
@@ -26,5 +26,17 @@ describe('format', () => {
     expect(parseTime('2026-01-02 03:04:05').toISOString()).toBe('2026-01-02T03:04:05.000Z')
     expect(parseTime('2026-01-02T03:04:05+00:00').toISOString()).toBe('2026-01-02T03:04:05.000Z')
     expect(timeAgo('2026-01-02 03:04:05', new Date('2026-01-02T03:05:05Z'))).toBe('1m ago')
+  })
+})
+
+describe('percent', () => {
+  test('one decimal with a % sign', () => {
+    expect(percent((2 / 3) * 100)).toBe('66.7%')
+    expect(percent(0)).toBe('0.0%')
+    expect(percent(100)).toBe('100.0%')
+  })
+
+  test('non-numbers pass through as text', () => {
+    expect(percent('n/a')).toBe('n/a')
   })
 })

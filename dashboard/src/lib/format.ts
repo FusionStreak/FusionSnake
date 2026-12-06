@@ -28,3 +28,8 @@ export function timeAgo(iso: string, now: Date = new Date()): string {
   if (hours < 24) return `${hours}h ago`
   return `${Math.floor(hours / 24)}d ago`
 }
+
+/** A percentage (already 0-100) to one decimal with a `%` sign; non-numbers pass through. */
+export function percent(v: unknown): string {
+  return typeof v === 'number' ? `${v.toFixed(1)}%` : String(v)
+}
