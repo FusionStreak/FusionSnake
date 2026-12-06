@@ -45,10 +45,11 @@ export function hashWinRates(games: GameLike[]): Map<string | null, { rate: numb
   return new Map([...tally].map(([h, t]) => [h, { rate: (t.wins / t.games) * 100, games: t.games }]))
 }
 
-const CHART_COLORS = [1, 2, 3, 4, 5].map((n) => `var(--chart-${n})`)
+// Categorical, not the theme's single-hue `--chart-*` ramp, so adjacent sets are distinguishable.
+const CHART_COLORS = [1, 2, 3, 4, 5, 6].map((n) => `var(--series-${n})`)
 export const LEGACY_COLOR = 'var(--muted-foreground)'
 
-/** A colour per params hash, cycling the chart palette in first-seen order; legacy rows are grey. */
+/** A colour per params hash, cycling the `--series-*` palette in first-seen order; legacy rows are grey. */
 export function hashColors(games: GameLike[]): Map<string | null, string> {
   const colors = new Map<string | null, string>()
   let next = 0
