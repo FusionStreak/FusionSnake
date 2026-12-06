@@ -14,7 +14,7 @@ rust-version = "1.100"
 [package]
 authors = ["Sayfullah Eid"]
 name = "fusion-snake"
-version = "0.6.3"
+version = "0.7.0"
 edition = "2024"
 rust-version.workspace = true
 license = "MIT"

@@ -5,6 +5,36 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0](https://github.com/FusionStreak/FusionSnake/compare/v0.6.3...v0.7.0) (2026-12-06)
+
+
+### Features
+
+* add /stats/params comparison and filters on /stats/history ([a4d6091](https://github.com/FusionStreak/FusionSnake/commit/a4d60911b744e01c85ebf78aa0e186dbcb2fc534))
+* add /status and /status/active-games ([372d392](https://github.com/FusionStreak/FusionSnake/commit/372d392fcb0083d3c8fde08da3368a434ace4f34))
+* **dashboard:** API client, helpers and hash router ([2b948c0](https://github.com/FusionStreak/FusionSnake/commit/2b948c04afc0ec351e41b5ebd7c430c3f045a8f5))
+* **dashboard:** dark mode toggle ([65dc3fa](https://github.com/FusionStreak/FusionSnake/commit/65dc3fa26401a42de892dafed31f95a6321e5639))
+* **dashboard:** import params from pasted or uploaded JSON ([792c714](https://github.com/FusionStreak/FusionSnake/commit/792c7148f41889defb2c9b18ff7e78a3537bd005))
+* **dashboard:** overview with status, active games and params comparison ([3eb8590](https://github.com/FusionStreak/FusionSnake/commit/3eb8590281a435c59697c490d9d4305bf952a328))
+* **dashboard:** params editor with history and diffs ([161f4e8](https://github.com/FusionStreak/FusionSnake/commit/161f4e8ddf16a1d6fa9a8414fd90357cffb53ab9))
+* **dashboard:** scaffold Vite + Svelte app ([e155b89](https://github.com/FusionStreak/FusionSnake/commit/e155b89c7d207ec0c889e5f0e3c1816be7e3868f))
+* embed and serve the dashboard at /dashboard/ ([5edeeb3](https://github.com/FusionStreak/FusionSnake/commit/5edeeb3c98aa17e1ad300d7c06cba523682a7d43))
+* record params history and expose /&lt;engine&gt;/config/history ([603eb64](https://github.com/FusionStreak/FusionSnake/commit/603eb64c59190788151c27de0523a16fe68da8e1))
+
+
+### Bug Fixes
+
+* credit each game to the params it started with ([594f672](https://github.com/FusionStreak/FusionSnake/commit/594f6720f9fa7ccbb76014eae476d3251726e3db))
+* **dashboard:** allow inlined fonts in the CSP; document blocked port 6666 ([6d6cb40](https://github.com/FusionStreak/FusionSnake/commit/6d6cb4026b95a1678cdcc4c52398c67596bba442))
+* **dashboard:** chart a rolling 20-game win rate ([1369939](https://github.com/FusionStreak/FusionSnake/commit/1369939791364fd7404f805557a4afe1e2d8cd76))
+* **dashboard:** ignore poll responses that land after teardown ([eee1918](https://github.com/FusionStreak/FusionSnake/commit/eee1918a510e20f133a4294091fa4c40e8400a4a))
+* **dashboard:** set page title and drop the Vite favicon ([a4a61b4](https://github.com/FusionStreak/FusionSnake/commit/a4a61b4bc5e0405638cf9d42f68969d7b3cd5b86))
+* **dashboard:** show last activation in params history ([a54eb29](https://github.com/FusionStreak/FusionSnake/commit/a54eb29caf11a819f23066f1e8876a47fcfe25c6))
+* **dashboard:** show status and active-games fetch errors ([91d13ba](https://github.com/FusionStreak/FusionSnake/commit/91d13ba5216ce7ed6d05c1082f162d2c0e0c9abe))
+* make rust-embed visible to cargo machete; honour SKIP_DASHBOARD_BUILD=0 ([88effdd](https://github.com/FusionStreak/FusionSnake/commit/88effddbece2c17137d50a750ea2ad9509ef3b22))
+* order params history by last activation ([4f6289b](https://github.com/FusionStreak/FusionSnake/commit/4f6289b3ec1bb729b6d6fac6fefe7a44b601df9b))
+* rerun dashboard build when Vite/TS config or public assets change ([a35b1b4](https://github.com/FusionStreak/FusionSnake/commit/a35b1b4589a8a9b6dd9f2e87e8facfd99a5db9f1))
+
 ## [0.6.3](https://github.com/FusionStreak/FusionSnake/compare/v0.6.2...v0.6.3) (2026-12-02)
 
 
