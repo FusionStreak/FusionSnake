@@ -114,6 +114,8 @@ pub async fn handle_start<E: SnakeEngine + 'static>(
     );
     let game_type = GameType::from_game_state(&game_state.game, &game_state.board);
 
+    let start_hash = params_hash(&engine.get_params().await);
+
     if let Ok(mut games) = active_games.lock() {
         games.insert(
             (name, game_state.game.id.clone()),
@@ -124,6 +126,7 @@ pub async fn handle_start<E: SnakeEngine + 'static>(
                 max_length_reached: game_state.you.length,
                 source,
                 game_type,
+                params_hash: start_hash,
             },
         );
 
@@ -179,7 +182,7 @@ pub async fn handle_move<E: SnakeEngine + 'static>(
 
 /// Stable FNV-1a hash of an engine's serialized params, used to attribute
 /// game results to the params that played them.
-fn params_hash<P: Serialize>(params: &P) -> Option<u64> {
+pub(crate) fn params_hash<P: Serialize>(params: &P) -> Option<u64> {
     const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
     const PRIME: u64 = 0x0000_0100_0000_01b3;
     let bytes = serde_json::to_vec(params).ok()?;
@@ -227,6 +230,9 @@ pub async fn handle_end<E: SnakeEngine + 'static>(
         None
     };
 
+    let params_hash =
+        stats::outcome_params_hash(tracked.as_ref(), params_hash(&engine.get_params().await));
+
     let (turns, food_eaten, source, game_type, max_length_reached) = match tracked {
         Some(game) => (
             game.last_turn,
@@ -243,8 +249,6 @@ pub async fn handle_end<E: SnakeEngine + 'static>(
             game_state.you.length,
         ),
     };
-
-    let params_hash = params_hash(&engine.get_params().await);
 
     // Fire-and-forget: write outcome + aggregate stats to SQLite
     training.log_outcome(
