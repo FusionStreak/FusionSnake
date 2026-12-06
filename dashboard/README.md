@@ -16,7 +16,7 @@ pnpm install
 pnpm dev
 ```
 
-Open the URL Vite prints (served under `/dashboard/`). The dev server proxies API paths to `127.0.0.1:6666`, so the browser stays same-origin.
+Open the URL Vite prints (served under `/dashboard/`). The dev server proxies API paths to `127.0.0.1:6666`, so the browser stays same-origin. (Opening `127.0.0.1:6666` directly in a browser fails with `ERR_UNSAFE_PORT`; to view the embedded build, run the server with `PORT=8080` instead.)
 
 ## Checks
 
