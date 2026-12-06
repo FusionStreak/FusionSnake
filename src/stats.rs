@@ -2,7 +2,9 @@
 //!
 //! Aggregate stats are now stored in `SQLite` (see [`crate::db`]).  This module
 //! only tracks games that are currently in progress so `/end` can compute
-//! per-game totals (turns survived, food eaten).
+//! per-game totals (turns survived, food eaten). Each game also remembers the
+//! hash of the engine params it started with, so a result is credited to those
+//! params even if they are changed mid-game.
 
 use log::{info, warn};
 use std::collections::HashMap;
@@ -25,6 +27,16 @@ pub struct ActiveGame {
     pub source: GameSource,
     /// The game mode inferred from ruleset and board size.
     pub game_type: GameType,
+    /// Hash of the engine params in effect when the game started.
+    pub params_hash: Option<u64>,
+}
+
+/// Picks the params hash an outcome is credited to: the hash captured when the
+/// game started, falling back to the current hash for untracked games (for
+/// example after a server restart).
+#[must_use]
+pub fn outcome_params_hash(tracked: Option<&ActiveGame>, current: Option<u64>) -> Option<u64> {
+    tracked.and_then(|g| g.params_hash).or(current)
 }
 
 /// Identifies one of our snakes in one game: `(engine name, game id)`.
@@ -80,7 +92,26 @@ mod tests {
             max_length_reached: 3,
             source: GameSource::Custom,
             game_type: GameType::Standard,
+            params_hash: Some(1),
         }
+    }
+
+    #[test]
+    fn outcome_uses_hash_captured_at_start() {
+        let tracked = game(time::OffsetDateTime::now_utc());
+        assert_eq!(outcome_params_hash(Some(&tracked), Some(2)), Some(1));
+    }
+
+    #[test]
+    fn untracked_game_falls_back_to_current_hash() {
+        assert_eq!(outcome_params_hash(None, Some(2)), Some(2));
+    }
+
+    #[test]
+    fn tracked_game_without_hash_falls_back_to_current() {
+        let mut tracked = game(time::OffsetDateTime::now_utc());
+        tracked.params_hash = None;
+        assert_eq!(outcome_params_hash(Some(&tracked), Some(2)), Some(2));
     }
 
     #[test]
