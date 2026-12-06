@@ -248,3 +248,61 @@ pub struct ParamsHistoryResponse {
     pub data: Vec<ParamsSetRecord>,
     pub count: usize,
 }
+
+// ---------------------------------------------------------------------------
+// Status
+// ---------------------------------------------------------------------------
+
+/// Per-engine runtime status.
+#[derive(Serialize, ToSchema)]
+pub struct EngineStatus {
+    /// Engine name (route prefix).
+    pub name: String,
+    /// Hash of the engine's current params, as 16 hex digits.
+    pub params_hash: Option<String>,
+    /// Games currently in progress for this engine.
+    pub active_games: usize,
+}
+
+/// Server status returned by `GET /status`.
+#[derive(Serialize, ToSchema)]
+pub struct StatusResponse {
+    /// Server version.
+    pub version: &'static str,
+    /// When the server started (UTC).
+    pub started_at: String,
+    /// Seconds since the server started.
+    pub uptime_seconds: i64,
+    /// Whether `API_KEY` authentication is enabled.
+    pub auth_enabled: bool,
+    /// Status of each registered engine.
+    pub engines: Vec<EngineStatus>,
+}
+
+/// A game currently in progress.
+#[derive(Serialize, ToSchema)]
+pub struct ActiveGameRecord {
+    /// Engine playing the game.
+    pub engine: String,
+    /// Battlesnake game id.
+    pub game_id: String,
+    /// Where the game originated.
+    pub source: GameSource,
+    /// Game mode.
+    pub game_type: GameType,
+    /// Last turn seen.
+    pub last_turn: u32,
+    /// When the game started (UTC).
+    pub started_at: String,
+    /// Hash of the params the game started with, as 16 hex digits.
+    pub params_hash: Option<String>,
+}
+
+/// Active games returned by `GET /status/active-games`.
+#[derive(Serialize, ToSchema)]
+pub struct ActiveGamesResponse {
+    /// Active games, newest first.
+    pub data: Vec<ActiveGameRecord>,
+    /// Number of games in `data`.
+    pub count: usize,
+}

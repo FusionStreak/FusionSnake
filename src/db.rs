@@ -27,7 +27,7 @@ use fusion_models::{GameSource, GameType};
 ///
 /// `recorded_at` columns are sorted as text, so new rows must stay comparable
 /// with existing ones.
-fn format_timestamp(at: time::OffsetDateTime) -> String {
+pub(crate) fn format_timestamp(at: time::OffsetDateTime) -> String {
     let at = at.to_offset(time::UtcOffset::UTC);
     format!(
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:09}+00:00",
