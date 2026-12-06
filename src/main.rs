@@ -519,3 +519,36 @@ async fn main() -> std::io::Result<()> {
     .run()
     .await
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use actix_web::test as awt;
+
+    #[actix_web::test]
+    async fn security_headers_apply_the_dashboard_csp_only_under_dashboard() {
+        let app = awt::init_service(
+            App::new()
+                .wrap(SecurityHeaders)
+                .route("/stats", get().to(|| async { HttpResponse::Ok().finish() }))
+                .configure(dashboard::configure),
+        )
+        .await;
+        let csp = |res: &actix_web::dev::ServiceResponse<_>| {
+            res.headers()
+                .get("content-security-policy")
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .to_owned()
+        };
+        let api = awt::call_service(&app, awt::TestRequest::get().uri("/stats").to_request()).await;
+        assert_eq!(csp(&api), "default-src 'none'");
+        let dash = awt::call_service(
+            &app,
+            awt::TestRequest::get().uri("/dashboard/").to_request(),
+        )
+        .await;
+        assert!(csp(&dash).contains("script-src 'self'"));
+    }
+}
