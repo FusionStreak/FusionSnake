@@ -11,6 +11,7 @@ use utoipa::OpenApi;
 use utoipa::openapi::security::{ApiKey as ApiKeyScheme, ApiKeyValue, SecurityScheme};
 
 mod auth;
+mod dashboard;
 mod db;
 mod engine_registry;
 mod engine_routes;
@@ -66,6 +67,7 @@ where
     actix_web::dev::forward_ready!(service);
 
     fn call(&self, req: ServiceRequest) -> Self::Future {
+        let csp = dashboard::csp_for_path(req.path());
         let fut = self.service.call(req);
 
         Box::pin(async move {
@@ -94,7 +96,7 @@ where
             );
             headers.insert(
                 actix_web::http::header::CONTENT_SECURITY_POLICY,
-                actix_web::http::header::HeaderValue::from_static("default-src 'none'"),
+                actix_web::http::header::HeaderValue::from_static(csp),
             );
             headers.insert(
                 actix_web::http::header::STRICT_TRANSPORT_SECURITY,
@@ -508,6 +510,8 @@ async fn main() -> std::io::Result<()> {
                 "/status/active-games",
                 get().to(status::handle_active_games),
             )
+            // Embedded dashboard SPA (not part of the API, absent from OpenAPI)
+            .configure(dashboard::configure)
             // OpenAPI spec
             .route("/api-doc/openapi.json", get().to(handle_openapi))
     })
