@@ -31,6 +31,11 @@ const RERUN_PATHS: &[&str] = &[
     "dashboard/pnpm-lock.yaml",
     "dashboard/vite.config.ts",
     "dashboard/components.json",
+    "dashboard/public",
+    "dashboard/svelte.config.js",
+    "dashboard/tsconfig.json",
+    "dashboard/tsconfig.app.json",
+    "dashboard/tsconfig.node.json",
 ];
 
 fn copy_dir(src: &Path, dst: &Path) -> io::Result<()> {
