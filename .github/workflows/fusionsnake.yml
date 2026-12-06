@@ -9,6 +9,8 @@ on:
             - "Cargo.toml"
             - "Cargo.lock"
             - "rust-toolchain.toml"
+            - "build.rs"
+            - "dashboard/**"
     pull_request:
         branches: ["main"]
         paths:
@@ -17,6 +19,8 @@ on:
             - "Cargo.toml"
             - "Cargo.lock"
             - "rust-toolchain.toml"
+            - "build.rs"
+            - "dashboard/**"
 
 permissions:
     contents: read
