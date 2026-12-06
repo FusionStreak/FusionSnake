@@ -4,7 +4,7 @@
   import { Badge } from '$lib/components/ui/badge'
   import { Button } from '$lib/components/ui/button'
   import { shortHash, timeAgo } from '$lib/format'
-  import { diffParams } from '$lib/params-diff'
+  import { compareParams } from '$lib/params-diff'
   import type { ParamsSetRecord } from '$lib/types'
 
   let {
@@ -26,8 +26,8 @@
   const index = $derived(entries.findIndex((e) => e.params_hash === selectedHash))
   const entry = $derived(index >= 0 ? entries[index] : null)
   const previous = $derived(index >= 0 ? (entries[index + 1] ?? null) : null)
-  const changes = $derived(entry ? diffParams(previous?.params ?? null, entry.params) : [])
-  const values = $derived(entry ? diffParams(null, entry.params) : [])
+  const rows = $derived(entry ? compareParams(previous?.params ?? null, entry.params) : [])
+  const changedCount = $derived(rows.filter((r) => r.changed).length)
 
   function show(v: unknown): string {
     return v === undefined ? '(none)' : JSON.stringify(v)
@@ -66,7 +66,11 @@
       <div class="flex flex-col gap-2">
         <div class="flex items-center gap-2">
           <h3 class="text-sm font-semibold">
-            Changes vs {previous ? shortHash(previous.params_hash) : 'nothing (earliest recorded set)'}
+            {#if previous}
+              {changedCount === 0 ? 'No changes' : `${changedCount} changed`} vs {shortHash(previous.params_hash)}
+            {:else}
+              Values (earliest recorded set)
+            {/if}
           </h3>
           {#if onload}
             <Button
@@ -80,33 +84,21 @@
             </Button>
           {/if}
         </div>
-        {#if changes.length === 0}
-          <p class="text-sm text-muted-foreground">No differences.</p>
-        {:else}
-          <Table.Root>
-            <Table.Header>
-              <Table.Row>
-                <Table.Head>Param</Table.Head><Table.Head>Before</Table.Head><Table.Head>After</Table.Head>
-              </Table.Row>
-            </Table.Header>
-            <Table.Body>
-              {#each changes as c (c.path)}
-                <Table.Row>
-                  <Table.Cell class="font-mono">{c.path}</Table.Cell>
-                  <Table.Cell>{show(c.before)}</Table.Cell>
-                  <Table.Cell>{show(c.after)}</Table.Cell>
-                </Table.Row>
-              {/each}
-            </Table.Body>
-          </Table.Root>
-        {/if}
-        <h3 class="text-sm font-semibold">Values</h3>
         <Table.Root>
+          <Table.Header>
+            <Table.Row>
+              <Table.Head>Param</Table.Head><Table.Head>Value</Table.Head>
+              {#if previous}<Table.Head>Was</Table.Head>{/if}
+            </Table.Row>
+          </Table.Header>
           <Table.Body>
-            {#each values as v (v.path)}
-              <Table.Row>
-                <Table.Cell class="font-mono">{v.path}</Table.Cell>
-                <Table.Cell>{show(v.after)}</Table.Cell>
+            {#each rows as r (r.path)}
+              <Table.Row class={r.changed ? 'bg-accent/15 font-semibold' : ''}>
+                <Table.Cell class="font-mono">{r.path}</Table.Cell>
+                <Table.Cell>{show(r.value)}</Table.Cell>
+                {#if previous}
+                  <Table.Cell class="text-muted-foreground">{r.changed ? show(r.before) : ''}</Table.Cell>
+                {/if}
               </Table.Row>
             {/each}
           </Table.Body>
