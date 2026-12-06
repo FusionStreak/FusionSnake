@@ -2,7 +2,7 @@
   import { LineChart } from 'layerchart'
   import * as Card from '$lib/components/ui/card'
   import * as Chart from '$lib/components/ui/chart'
-  import { LOW_SAMPLE_GAMES, parseTime, shortHash } from '$lib/format'
+  import { LOW_SAMPLE_GAMES, parseTime, percent, shortHash } from '$lib/format'
   import {
     dayTicks,
     hashColors,
@@ -95,7 +95,15 @@
           }}
         >
           {#snippet tooltip()}
-            <Chart.Tooltip labelFormatter={(v: number) => new Date(v).toLocaleString()} />
+            <Chart.Tooltip labelFormatter={(v: number) => new Date(v).toLocaleString()}>
+              {#snippet formatter({ value, name, item })}
+                <div class="flex w-full items-center gap-2">
+                  <div class="size-2.5 shrink-0 rounded-[2px]" style:background-color={item.color}></div>
+                  <span class="flex-1 text-muted-foreground">{name}</span>
+                  <span class="font-mono font-medium text-foreground tabular-nums">{percent(value)}</span>
+                </div>
+              {/snippet}
+            </Chart.Tooltip>
           {/snippet}
         </LineChart>
       </Chart.Container>
