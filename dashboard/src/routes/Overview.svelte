@@ -33,18 +33,26 @@
   $effect(() => {
     if (!engine) return
     const e = engine
-    return poll(async () => {
+    // Ignore responses that land after this effect was torn down (engine switch).
+    let live = true
+    const stop = poll(async () => {
       try {
         const res = await apiGet<ActiveGamesResponse>(
           `/status/active-games?engine=${encodeURIComponent(e)}`,
         )
+        if (!live) return
         games = res.data
         gamesError = null
       } catch (err) {
+        if (!live) return
         if (err instanceof UnauthorizedError) auth.rejected()
         else gamesError = err instanceof Error ? err.message : String(err)
       }
     }, 5000)
+    return () => {
+      live = false
+      stop()
+    }
   })
 
   // Re-subscribes whenever the engine or any filter changes.
@@ -52,19 +60,27 @@
     if (!engine) return
     const e = engine
     const f = { ...filters }
-    return poll(async () => {
+    // Ignore responses that land after a filter or engine switch tore this effect down.
+    let live = true
+    const stop = poll(async () => {
       try {
         const [cmp, hist] = await Promise.all([
           apiGet<ParamsComparisonResponse>(`/stats/params${buildQuery(e, f)}`),
           apiGet<PaginatedStatsHistory>(`/stats/history${buildQuery(e, { ...f, mergeVersions: false }, { limit: '1000' })}`),
         ])
+        if (!live) return
         rows = cmp.data
         history = hist.data
         error = null
       } catch (err) {
+        if (!live) return
         error = err instanceof Error ? err.message : String(err)
       }
     }, 60000)
+    return () => {
+      live = false
+      stop()
+    }
   })
 </script>
 
