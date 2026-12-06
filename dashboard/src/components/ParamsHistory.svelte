@@ -13,7 +13,7 @@
     initialHash = null,
   }: { entries: ParamsSetRecord[]; currentHash: string | null; initialHash?: string | null } = $props()
 
-  // Newest first, so the chronologically previous set is the next index.
+  // Most recently activated first, so the previous activation is the next index.
   let picked = $state<string | null>(null)
   const selectedHash = $derived(picked ?? initialHash)
   const index = $derived(entries.findIndex((e) => e.params_hash === selectedHash))
@@ -43,7 +43,7 @@
               onclick={() => (picked = e.params_hash)}
             >
               <span class="font-mono">{shortHash(e.params_hash)}</span>
-              <span class="text-muted-foreground">{timeAgo(e.first_seen)}</span>
+              <span class="text-muted-foreground" title={`first seen ${e.first_seen}`}>{timeAgo(e.last_activated ?? e.first_seen)}</span>
               {#if e.params_hash === currentHash}<Badge>current</Badge>{/if}
             </Button>
           </li>
@@ -58,7 +58,7 @@
     {:else if entry}
       <div class="flex flex-col gap-2">
         <h3 class="text-sm font-semibold">
-          Changes vs {previous ? shortHash(previous.params_hash) : 'nothing (first recorded set)'}
+          Changes vs {previous ? shortHash(previous.params_hash) : 'nothing (earliest recorded set)'}
         </h3>
         {#if changes.length === 0}
           <p class="text-sm text-muted-foreground">No differences.</p>

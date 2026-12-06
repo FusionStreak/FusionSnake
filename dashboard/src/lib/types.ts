@@ -80,6 +80,7 @@ export interface ParamsSetRecord {
   params_hash: string
   params: Record<string, unknown>
   first_seen: string
+  last_activated: string
 }
 
 export interface ParamsHistoryResponse {
