@@ -17,7 +17,7 @@ use crate::db;
 use crate::engine_routes::{configure_engine, params_hash};
 
 /// Top-level path segments owned by the server; engines may not use them.
-const RESERVED_NAMES: &[&str] = &["stats", "training", "api-doc"];
+const RESERVED_NAMES: &[&str] = &["stats", "training", "api-doc", "status", "dashboard"];
 
 #[derive(Clone)]
 pub struct EngineRegistry {
@@ -47,6 +47,14 @@ impl EngineRegistry {
     /// Record each engine's current params in the params history.
     pub async fn record_params_sets(&self, pool: &SqlitePool) {
         record_engine_params(pool, &self.standard).await;
+    }
+
+    /// Current params hash per engine, in mount order.
+    pub async fn statuses(&self) -> Vec<(&'static str, Option<u64>)> {
+        vec![(
+            self.standard.name(),
+            params_hash(&self.standard.get_params().await),
+        )]
     }
 
     /// Mount every engine's routes.
@@ -126,6 +134,12 @@ mod tests {
     #[should_panic(expected = "reserved")]
     fn rejects_reserved_names() {
         validate_names(&["stats"]);
+    }
+
+    #[test]
+    #[should_panic(expected = "reserved")]
+    fn rejects_dashboard_name() {
+        validate_names(&["dashboard"]);
     }
 
     #[test]

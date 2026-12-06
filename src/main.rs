@@ -18,6 +18,7 @@ mod logged_json;
 mod logic;
 mod responses;
 mod stats;
+mod status;
 mod training;
 
 use stats::create_active_games;
@@ -365,6 +366,8 @@ impl utoipa::Modify for SecurityAddon {
         handle_training_turns,
         handle_training_outcomes,
         handle_training_summary,
+        status::handle_status,
+        status::handle_active_games,
     ),
     components(schemas(
         responses::InfoResponse,
@@ -383,6 +386,10 @@ impl utoipa::Modify for SecurityAddon {
         responses::TrainingSummary,
         responses::ParamsSetRecord,
         responses::ParamsHistoryResponse,
+        responses::StatusResponse,
+        responses::EngineStatus,
+        responses::ActiveGameRecord,
+        responses::ActiveGamesResponse,
         fusion_models::GameState,
         fusion_models::Game,
         fusion_models::Ruleset,
@@ -398,6 +405,7 @@ impl utoipa::Modify for SecurityAddon {
     tags(
         (name = "Battlesnake API", description = "Battlesnake endpoints; each engine is its own snake at /{engine}"),
         (name = "Stats", description = "Game statistics and history"),
+        (name = "Status", description = "Server and active-game status"),
         (name = "Training", description = "ML training data endpoints (API key required)"),
         (name = "Config", description = "Runtime engine parameter tuning at /{engine}/config (API key required)")
     )
@@ -434,6 +442,7 @@ async fn main() -> std::io::Result<()> {
     // Initialize SQLite pool, active-game tracker, and training logger
     let pool = db::init().await;
     let active_games = create_active_games();
+    let server_start = status::ServerStart(time::OffsetDateTime::now_utc());
     let training_logger = TrainingLogger::new(pool.clone());
     let engines = engine_registry::EngineRegistry::prime();
     engines.record_params_sets(&pool).await;
@@ -454,6 +463,7 @@ async fn main() -> std::io::Result<()> {
             .app_data(Data::new(active_games.clone()))
             .app_data(Data::new(training_logger.clone()))
             .app_data(Data::new(engines.clone()))
+            .app_data(Data::new(server_start))
             .app_data(
                 web::JsonConfig::default()
                     .limit(262_144) // 256 KB
@@ -493,6 +503,11 @@ async fn main() -> std::io::Result<()> {
             .route("/training/turns", get().to(handle_training_turns))
             .route("/training/outcomes", get().to(handle_training_outcomes))
             .route("/training/summary", get().to(handle_training_summary))
+            .route("/status", get().to(status::handle_status))
+            .route(
+                "/status/active-games",
+                get().to(status::handle_active_games),
+            )
             // OpenAPI spec
             .route("/api-doc/openapi.json", get().to(handle_openapi))
     })

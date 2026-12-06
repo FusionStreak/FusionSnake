@@ -25,6 +25,12 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
         == 0
 }
 
+/// Whether API key authentication is enabled (`API_KEY` set and non-empty).
+#[must_use]
+pub fn is_enabled() -> bool {
+    std::env::var("API_KEY").is_ok_and(|key| !key.is_empty())
+}
+
 /// Extractor that validates the `X-API-Key` header against the `API_KEY`
 /// environment variable.  Add this parameter to any handler that should
 /// require authentication.
@@ -36,10 +42,8 @@ pub struct ApiKey;
 /// Returns an unauthorized error when API key auth is enabled and the
 /// `X-API-Key` header is missing or invalid.
 pub fn validate_api_key(req: &HttpRequest) -> Result<(), actix_web::Error> {
-    let expected = std::env::var("API_KEY").unwrap_or_default();
-
     // No key configured → auth is disabled (dev mode)
-    if expected.is_empty() {
+    if !is_enabled() {
         WARN_NO_KEY.call_once(|| {
             log::warn!(
                 "API_KEY environment variable is not set — protected endpoints are open. \
@@ -49,6 +53,7 @@ pub fn validate_api_key(req: &HttpRequest) -> Result<(), actix_web::Error> {
         return Ok(());
     }
 
+    let expected = std::env::var("API_KEY").unwrap_or_default();
     match req.headers().get("X-API-Key") {
         Some(value) if constant_time_eq(value.as_bytes(), expected.as_bytes()) => Ok(()),
         _ => Err(actix_web::error::ErrorUnauthorized(
