@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { apiGet } from '$lib/api'
+  import { apiGet, UnauthorizedError } from '$lib/api'
   import { auth } from '$lib/auth.svelte'
   import { poll } from '$lib/poll.svelte'
   import { parseHash } from '$lib/router'
@@ -14,6 +14,7 @@
 
   let route = $state(parseHash(window.location.hash))
   let status = $state<StatusResponse | null>(null)
+  let statusError = $state<string | null>(null)
   let selected = $state<string | null>(null)
   let unlockOpen = $state(false)
 
@@ -24,7 +25,13 @@
   const engineNames = $derived(status?.engines.map((e) => e.name) ?? [])
 
   $effect(() => poll(async () => {
-    status = await apiGet<StatusResponse>('/status')
+    try {
+      status = await apiGet<StatusResponse>('/status')
+      statusError = null
+    } catch (err) {
+      if (err instanceof UnauthorizedError) auth.rejected()
+      else statusError = err instanceof Error ? err.message : String(err)
+    }
   }, 5000))
 
   $effect(() => {
@@ -70,7 +77,7 @@
 </header>
 
 <main class="flex flex-col gap-4 p-4">
-  <StatusBar {status} />
+  <StatusBar {status} error={statusError} />
   {#if route.name === 'overview'}
     <Overview {engine} {status} />
   {:else if route.name === 'params'}

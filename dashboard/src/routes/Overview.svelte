@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { apiGet } from '$lib/api'
+  import { apiGet, UnauthorizedError } from '$lib/api'
+  import { auth } from '$lib/auth.svelte'
   import { poll } from '$lib/poll.svelte'
   import { buildQuery, type Filters } from '$lib/query'
   import type {
@@ -24,6 +25,7 @@
   let rows = $state<ParamsComparisonRow[]>([])
   let history = $state<StatsHistoryRecord[]>([])
   let error = $state<string | null>(null)
+  let gamesError = $state<string | null>(null)
 
   const currentHash = $derived(status?.engines.find((e) => e.name === engine)?.params_hash ?? null)
 
@@ -32,10 +34,16 @@
     if (!engine) return
     const e = engine
     return poll(async () => {
-      const res = await apiGet<ActiveGamesResponse>(
-        `/status/active-games?engine=${encodeURIComponent(e)}`,
-      )
-      games = res.data
+      try {
+        const res = await apiGet<ActiveGamesResponse>(
+          `/status/active-games?engine=${encodeURIComponent(e)}`,
+        )
+        games = res.data
+        gamesError = null
+      } catch (err) {
+        if (err instanceof UnauthorizedError) auth.rejected()
+        else gamesError = err instanceof Error ? err.message : String(err)
+      }
     }, 5000)
   })
 
@@ -64,6 +72,9 @@
   <Filtersbar bind:filters />
   {#if error}
     <p class="text-sm text-destructive">Failed to load stats: {error}</p>
+  {/if}
+  {#if gamesError}
+    <p class="text-sm text-destructive">Failed to load active games: {gamesError}</p>
   {/if}
   <ActiveGames {games} />
   <ParamsComparison
