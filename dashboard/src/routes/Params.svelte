@@ -3,6 +3,7 @@
   import { apiGet, apiPost, UnauthorizedError } from '$lib/api'
   import { auth } from '$lib/auth.svelte'
   import { diffParams } from '$lib/params-diff'
+  import { shortHash } from '$lib/format'
   import { fieldsFromSchema, paramsSchemaName, type Field } from '$lib/params-schema'
   import type { ActiveGamesResponse, ParamsHistoryResponse, ParamsSetRecord, StatusResponse } from '$lib/types'
   import * as Alert from '$lib/components/ui/alert'
@@ -29,6 +30,7 @@
   let saveOpen = $state(false)
   let resetOpen = $state(false)
   let importOpen = $state(false)
+  let loadedFrom = $state<string | null>(null)
 
   const authEnabled = $derived(status?.auth_enabled)
   const currentHash = $derived(status?.engines.find((e) => e.name === engine)?.params_hash ?? null)
@@ -55,6 +57,7 @@
       current = cfg
       working = structuredClone(cfg)
       history = hist.data
+      loadedFrom = null
       loadError = null
     } catch (err) {
       openapi = null
@@ -123,6 +126,17 @@
     }
   }
 
+  function loadPast(params: Record<string, unknown>, hash: string) {
+    working = params
+    loadedFrom = hash
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  function discard() {
+    working = $state.snapshot(current!)
+    loadedFrom = null
+  }
+
   function show(v: unknown): string {
     return v === undefined ? '(none)' : JSON.stringify(v)
   }
@@ -142,6 +156,11 @@
   {/if}
 
   {#if current}
+    {#if loadedFrom && changes.length > 0}
+      <p class="text-sm text-muted-foreground">
+        Loaded <span class="font-mono">{shortHash(loadedFrom)}</span> into the form. Review, then Save to apply.
+      </p>
+    {/if}
     {#if fields.length === 0}
       <p class="text-sm text-muted-foreground">No params schema found for this engine.</p>
     {:else}
@@ -149,7 +168,7 @@
     {/if}
     <div class="flex gap-2">
       <Button disabled={busy || changes.length === 0} onclick={openSave}>Save</Button>
-      <Button variant="outline" disabled={changes.length === 0} onclick={() => (working = $state.snapshot(current!))}>
+      <Button variant="outline" disabled={changes.length === 0} onclick={discard}>
         Discard edits
       </Button>
       <Button variant="outline" disabled={fields.length === 0} onclick={() => (importOpen = true)}>
@@ -159,7 +178,7 @@
         Reset to defaults
       </Button>
     </div>
-    <ParamsHistory entries={history} {currentHash} initialHash={query.get('hash')} />
+    <ParamsHistory entries={history} {currentHash} initialHash={query.get('hash')} onload={loadPast} />
   {:else if !loadError}
     <p class="text-sm text-muted-foreground">
       {authEnabled && !auth.key ? 'Enter the API key (Unlock) to view and edit params.' : 'Loading…'}

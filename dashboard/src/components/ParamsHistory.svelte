@@ -11,7 +11,14 @@
     entries,
     currentHash,
     initialHash = null,
-  }: { entries: ParamsSetRecord[]; currentHash: string | null; initialHash?: string | null } = $props()
+    onload,
+  }: {
+    entries: ParamsSetRecord[]
+    currentHash: string | null
+    initialHash?: string | null
+    /** Called with a copy of the selected set's params when "Load into form" is clicked. */
+    onload?: (params: Record<string, unknown>, hash: string) => void
+  } = $props()
 
   // Most recently activated first, so the previous activation is the next index.
   let picked = $state<string | null>(null)
@@ -57,9 +64,22 @@
       </p>
     {:else if entry}
       <div class="flex flex-col gap-2">
-        <h3 class="text-sm font-semibold">
-          Changes vs {previous ? shortHash(previous.params_hash) : 'nothing (earliest recorded set)'}
-        </h3>
+        <div class="flex items-center gap-2">
+          <h3 class="text-sm font-semibold">
+            Changes vs {previous ? shortHash(previous.params_hash) : 'nothing (earliest recorded set)'}
+          </h3>
+          {#if onload}
+            <Button
+              size="sm"
+              variant="outline"
+              class="ml-auto"
+              disabled={entry.params_hash === currentHash}
+              onclick={() => onload(structuredClone($state.snapshot(entry.params)) as Record<string, unknown>, entry.params_hash)}
+            >
+              Load into form
+            </Button>
+          {/if}
+        </div>
         {#if changes.length === 0}
           <p class="text-sm text-muted-foreground">No differences.</p>
         {:else}
