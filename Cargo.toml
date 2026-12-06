@@ -21,6 +21,7 @@ license = "MIT"
 repository = "https://github.com/FusionStreak/FusionSnake.git"
 readme = "README.md"
 keywords = ["battlesnake"]
+build = "build.rs"
 description = """
 A simple Battlesnake written in Rust
 """
@@ -51,6 +52,7 @@ log = "^0.4.33"
 tracing-subscriber = { version = "^0.3", features = ["json", "env-filter"] }
 time = "^0.3"
 utoipa = { version = "6", features = ["actix_extras"] }
+rust-embed = { version = "8", features = ["mime-guess", "debug-embed"] }
 
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }
