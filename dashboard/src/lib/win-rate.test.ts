@@ -52,13 +52,13 @@ describe('hashWinRates', () => {
 })
 
 describe('hashColors', () => {
-  test('cycles chart colours in first-seen order and greys legacy', () => {
-    const hs = ['a', 'b', 'c', 'd', 'e', 'f'].map((h) => g(h, true))
+  test('cycles the series palette in first-seen order and greys legacy', () => {
+    const hs = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((h) => g(h, true))
     const c = hashColors([g(null, true), ...hs, g('a', true)])
     expect(c.get(null)).toBe('var(--muted-foreground)')
-    expect(c.get('a')).toBe('var(--chart-1)')
-    expect(c.get('e')).toBe('var(--chart-5)')
-    expect(c.get('f')).toBe('var(--chart-1)')
+    expect(c.get('a')).toBe('var(--series-1)')
+    expect(c.get('f')).toBe('var(--series-6)')
+    expect(c.get('g')).toBe('var(--series-1)')
   })
 })
 
