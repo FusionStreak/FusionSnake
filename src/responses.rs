@@ -91,10 +91,43 @@ pub struct StatsHistoryRecord {
     pub max_length_reached: i64,
     /// RFC 3339 timestamp.
     pub recorded_at: String,
+    /// Params hash the game was played with (16 hex digits), or `null` for legacy rows.
+    pub params_hash: Option<String>,
+    /// Engine version that played the game, or `null` for legacy rows.
+    pub engine_version: Option<String>,
     pub cumulative_wins: i64,
     pub cumulative_games: i64,
     /// Cumulative win rate formatted to one decimal place.
     pub cumulative_win_rate: String,
+}
+
+/// Results for one params set, from `/stats/params`.
+#[derive(Serialize, ToSchema)]
+pub struct ParamsComparisonRow {
+    pub engine: String,
+    /// Params hash (16 hex digits), or `null` for games with no recorded params.
+    pub params_hash: Option<String>,
+    /// Engine version, or `null` when versions are merged or unknown.
+    pub engine_version: Option<String>,
+    pub games: i64,
+    pub wins: i64,
+    pub losses: i64,
+    pub draws: i64,
+    /// Win percentage, 0 to 100.
+    pub win_rate: f64,
+    pub avg_turns: f64,
+    pub avg_max_length: f64,
+    /// RFC 3339 timestamp of the first game.
+    pub first_played: String,
+    /// RFC 3339 timestamp of the last game.
+    pub last_played: String,
+}
+
+/// Params comparison, most recently played first.
+#[derive(Serialize, ToSchema)]
+pub struct ParamsComparisonResponse {
+    pub data: Vec<ParamsComparisonRow>,
+    pub count: usize,
 }
 
 /// Paginated stats history.

@@ -1,6 +1,7 @@
 use actix_cors::Cors;
 use actix_web::web::{Data, get};
 use actix_web::{App, HttpResponse, HttpServer, middleware, web};
+use fusion_models::{GameSource, GameType};
 use log::{debug, info};
 use serde::Deserialize;
 use sqlx::SqlitePool;
@@ -246,6 +247,10 @@ async fn handle_training_summary(
 struct HistoryQuery {
     /// Filter by engine (e.g. `standard`).
     engine: Option<String>,
+    /// Filter by game source.
+    source: Option<GameSource>,
+    /// Filter by game type.
+    game_type: Option<GameType>,
     /// Maximum number of records (default: 100, max: 1000).
     limit: Option<i64>,
 }
@@ -266,7 +271,52 @@ async fn handle_stats_history(
     query: web::Query<HistoryQuery>,
 ) -> HttpResponse {
     let limit = query.limit.unwrap_or(100).min(1000);
-    match db::get_stats_history(&pool, query.engine.as_deref(), limit).await {
+    let filter = db::OutcomeFilter {
+        engine: query.engine.as_deref(),
+        source: query.source.map(GameSource::as_str),
+        game_type: query.game_type.map(GameType::as_str),
+    };
+    match db::get_stats_history(&pool, &filter, limit).await {
+        Ok(data) => HttpResponse::Ok().json(data),
+        Err(msg) => {
+            HttpResponse::InternalServerError().json(responses::ErrorResponse { error: msg })
+        }
+    }
+}
+
+#[derive(Deserialize, utoipa::IntoParams)]
+struct ParamsQuery {
+    /// Filter by engine (e.g. `standard`).
+    engine: Option<String>,
+    /// Filter by game source.
+    source: Option<GameSource>,
+    /// Filter by game type.
+    game_type: Option<GameType>,
+    /// Ignore the engine version when grouping (default: false).
+    merge_versions: Option<bool>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/stats/params",
+    tag = "Stats",
+    params(ParamsQuery),
+    responses(
+        (status = 200, description = "Win/loss results per params set", body = responses::ParamsComparisonResponse),
+        (status = 400, description = "Invalid query parameter", body = responses::ErrorResponse),
+        (status = 500, description = "Database error", body = responses::ErrorResponse)
+    )
+)]
+async fn handle_params_comparison(
+    pool: Data<SqlitePool>,
+    query: web::Query<ParamsQuery>,
+) -> HttpResponse {
+    let filter = db::OutcomeFilter {
+        engine: query.engine.as_deref(),
+        source: query.source.map(GameSource::as_str),
+        game_type: query.game_type.map(GameType::as_str),
+    };
+    match db::get_params_comparison(&pool, &filter, query.merge_versions.unwrap_or(false)).await {
         Ok(data) => HttpResponse::Ok().json(data),
         Err(msg) => {
             HttpResponse::InternalServerError().json(responses::ErrorResponse { error: msg })
@@ -311,6 +361,7 @@ impl utoipa::Modify for SecurityAddon {
         engine_routes::handle_config_history,
         handle_stats,
         handle_stats_history,
+        handle_params_comparison,
         handle_training_turns,
         handle_training_outcomes,
         handle_training_summary,
@@ -326,6 +377,8 @@ impl utoipa::Modify for SecurityAddon {
         responses::PaginatedTurns,
         responses::PaginatedOutcomes,
         responses::PaginatedStatsHistory,
+        responses::ParamsComparisonRow,
+        responses::ParamsComparisonResponse,
         responses::TrainingAverages,
         responses::TrainingSummary,
         responses::ParamsSetRecord,
@@ -436,6 +489,7 @@ async fn main() -> std::io::Result<()> {
             // Stats & training data
             .route("/stats", get().to(handle_stats))
             .route("/stats/history", get().to(handle_stats_history))
+            .route("/stats/params", get().to(handle_params_comparison))
             .route("/training/turns", get().to(handle_training_turns))
             .route("/training/outcomes", get().to(handle_training_outcomes))
             .route("/training/summary", get().to(handle_training_summary))
