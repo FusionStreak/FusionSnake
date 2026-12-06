@@ -24,15 +24,25 @@
   )
   const engineNames = $derived(status?.engines.map((e) => e.name) ?? [])
 
-  $effect(() => poll(async () => {
-    try {
-      status = await apiGet<StatusResponse>('/status')
-      statusError = null
-    } catch (err) {
-      if (err instanceof UnauthorizedError) auth.rejected()
-      else statusError = err instanceof Error ? err.message : String(err)
+  $effect(() => {
+    let live = true
+    const stop = poll(async () => {
+      try {
+        const res = await apiGet<StatusResponse>('/status')
+        if (!live) return
+        status = res
+        statusError = null
+      } catch (err) {
+        if (!live) return
+        if (err instanceof UnauthorizedError) auth.rejected()
+        else statusError = err instanceof Error ? err.message : String(err)
+      }
+    }, 5000)
+    return () => {
+      live = false
+      stop()
     }
-  }, 5000))
+  })
 
   $effect(() => {
     if (auth.needsKey) unlockOpen = true
