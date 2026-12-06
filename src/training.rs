@@ -56,4 +56,18 @@ impl TrainingLogger {
             db::record_game(&pool, engine, turns, food_eaten, won, is_draw).await;
         });
     }
+
+    /// Fire-and-forget: record the first sighting of an engine params set.
+    pub fn log_params_set(&self, engine: &'static str, params_hash: u64, params_json: String) {
+        let pool = self.pool.clone();
+        tokio::spawn(async move {
+            db::insert_params_set(
+                &pool,
+                engine,
+                &db::format_params_hash(params_hash),
+                &params_json,
+            )
+            .await;
+        });
+    }
 }

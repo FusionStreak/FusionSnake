@@ -88,6 +88,25 @@ async fn run_migrations(pool: &SqlitePool) {
     migrate_outcomes_engine(pool).await;
     migrate_game_stats_engine(pool).await;
     migrate_outcomes_attribution(pool).await;
+    create_params_sets_table(pool).await;
+}
+
+const CREATE_PARAMS_SETS: &str = r"
+    CREATE TABLE IF NOT EXISTS params_sets (
+        engine      TEXT NOT NULL,
+        params_hash TEXT NOT NULL,
+        params      TEXT NOT NULL,
+        first_seen  TEXT NOT NULL,
+        PRIMARY KEY (engine, params_hash)
+    )
+";
+
+/// Create the table recording each distinct params set an engine has run.
+async fn create_params_sets_table(pool: &SqlitePool) {
+    sqlx::query(CREATE_PARAMS_SETS)
+        .execute(pool)
+        .await
+        .expect("Failed to create params_sets table");
 }
 
 /// Add nullable columns recording which params and build played each game.
@@ -631,12 +650,80 @@ pub async fn insert_outcome(
     .bind(i64::from(outcome.max_length_reached))
     .bind(&recorded_at)
     .bind(engine)
-    .bind(outcome.params_hash.map(|hash| format!("{hash:016x}")))
+    .bind(outcome.params_hash.map(format_params_hash))
     .bind(outcome.engine_version)
     .execute(pool)
     .await
     {
         error!("Failed to insert outcome: {e}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Params history
+// ---------------------------------------------------------------------------
+
+/// Text form of a params hash, as stored in `outcomes` and `params_sets`.
+#[must_use]
+pub fn format_params_hash(hash: u64) -> String {
+    format!("{hash:016x}")
+}
+
+/// Record the first time `engine` ran the params identified by `params_hash`.
+/// Later sightings of the same hash are ignored. Errors are logged.
+pub async fn insert_params_set(
+    pool: &SqlitePool,
+    engine: &str,
+    params_hash: &str,
+    params_json: &str,
+) {
+    let first_seen = format_timestamp(time::OffsetDateTime::now_utc());
+    if let Err(e) = sqlx::query(
+        r"
+        INSERT OR IGNORE INTO params_sets (engine, params_hash, params, first_seen)
+        VALUES (?1, ?2, ?3, ?4)
+        ",
+    )
+    .bind(engine)
+    .bind(params_hash)
+    .bind(params_json)
+    .bind(first_seen)
+    .execute(pool)
+    .await
+    {
+        error!("Failed to insert params set: {e}");
+    }
+}
+
+/// Every params set `engine` has run, newest first.
+pub async fn get_params_sets(
+    pool: &SqlitePool,
+    engine: &str,
+) -> Result<responses::ParamsHistoryResponse, String> {
+    match sqlx::query(
+        "SELECT params_hash, params, first_seen FROM params_sets WHERE engine = ?1 ORDER BY first_seen DESC",
+    )
+    .bind(engine)
+    .fetch_all(pool)
+    .await
+    {
+        Ok(rows) => {
+            let data: Vec<responses::ParamsSetRecord> = rows
+                .iter()
+                .map(|r| responses::ParamsSetRecord {
+                    params_hash: r.get("params_hash"),
+                    params: serde_json::from_str(&r.get::<String, _>("params"))
+                        .unwrap_or(serde_json::Value::Null),
+                    first_seen: r.get("first_seen"),
+                })
+                .collect();
+            let count = data.len();
+            Ok(responses::ParamsHistoryResponse { data, count })
+        }
+        Err(e) => {
+            error!("Failed to query params sets: {e}");
+            Err("Failed to query params history".to_string())
+        }
     }
 }
 
@@ -1190,5 +1277,37 @@ mod tests {
             Some("0000000000000abc")
         );
         assert_eq!(rows.data[0].engine_version.as_deref(), Some("1.2.3"));
+    }
+
+    #[actix_web::test]
+    async fn params_sets_record_first_sighting_once() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        insert_params_set(&pool, "standard", "00000000000000aa", r#"{"w":1}"#).await;
+        insert_params_set(&pool, "standard", "00000000000000aa", r#"{"w":1}"#).await;
+        insert_params_set(&pool, "standard", "00000000000000bb", r#"{"w":2}"#).await;
+        let history = get_params_sets(&pool, "standard").await.unwrap();
+        assert_eq!(history.count, 2);
+        assert_eq!(history.data[0].params_hash, "00000000000000bb"); // newest first
+        assert_eq!(history.data[1].params, serde_json::json!({"w": 1}));
+    }
+
+    #[actix_web::test]
+    async fn history_for_unknown_engine_is_empty() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        assert_eq!(get_params_sets(&pool, "nope").await.unwrap().count, 0);
+    }
+
+    #[test]
+    fn params_hash_is_zero_padded_hex() {
+        assert_eq!(format_params_hash(0xabc), "0000000000000abc");
+    }
+
+    #[actix_web::test]
+    async fn params_sets_migration_is_idempotent() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        run_migrations(&pool).await;
     }
 }

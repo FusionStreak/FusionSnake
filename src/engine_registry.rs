@@ -11,7 +11,10 @@ use fusion_engine_standard::engine::StandardEngine;
 use utoipa::openapi::{OpenApi, RefOr};
 use utoipa::{PartialSchema, ToSchema};
 
-use crate::engine_routes::configure_engine;
+use sqlx::SqlitePool;
+
+use crate::db;
+use crate::engine_routes::{configure_engine, params_hash};
 
 /// Top-level path segments owned by the server; engines may not use them.
 const RESERVED_NAMES: &[&str] = &["stats", "training", "api-doc"];
@@ -41,6 +44,11 @@ impl EngineRegistry {
         vec![self.standard.name()]
     }
 
+    /// Record each engine's current params in the params history.
+    pub async fn record_params_sets(&self, pool: &SqlitePool) {
+        record_engine_params(pool, &self.standard).await;
+    }
+
     /// Mount every engine's routes.
     pub fn configure(&self, cfg: &mut actix_web::web::ServiceConfig) {
         configure_engine(cfg, self.standard.clone());
@@ -65,6 +73,15 @@ impl EngineRegistry {
                 param.description = Some(format!("Engine name. Registered: {names}"));
             }
         }
+    }
+}
+
+async fn record_engine_params<E: SnakeEngine>(pool: &SqlitePool, engine: &E) {
+    let params = engine.get_params().await;
+    if let Some(hash) = params_hash(&params)
+        && let Ok(json) = serde_json::to_string(&params)
+    {
+        db::insert_params_set(pool, engine.name(), &db::format_params_hash(hash), &json).await;
     }
 }
 

@@ -8,6 +8,7 @@
 //! GET  /<name>/config        current engine params        (API key)
 //! POST /<name>/config        update engine params         (API key)
 //! POST /<name>/config/reset  reset engine params          (API key)
+//! GET  /<name>/config/history params sets the engine has run (API key)
 //! ```
 //!
 //! Handlers are generic over [`SnakeEngine`], so each engine gets statically
@@ -22,12 +23,13 @@ use fusion_core::SnakeEngine;
 use futures_util::future::Either;
 use log::{error, info};
 use serde::Serialize;
+use sqlx::SqlitePool;
 
 use crate::auth;
 use crate::db;
 use crate::logged_json::LoggedJson;
 use crate::logic;
-use crate::responses::{ErrorResponse, InfoResponse, MoveResponse};
+use crate::responses::{ErrorResponse, InfoResponse, MoveResponse, ParamsHistoryResponse};
 use crate::stats::{self, ActiveGames, cleanup_stale_games};
 use crate::training::TrainingLogger;
 use fusion_models::{GameSource, GameState, GameType};
@@ -57,7 +59,8 @@ where
                     })
                     .route("", get().to(handle_get_config::<E>))
                     .route("", post().to(handle_set_config::<E>))
-                    .route("/reset", post().to(handle_reset_config::<E>)),
+                    .route("/reset", post().to(handle_reset_config::<E>))
+                    .route("/history", get().to(handle_config_history::<E>)),
             ),
     );
 }
@@ -306,6 +309,7 @@ pub async fn handle_get_config<E: SnakeEngine + 'static>(engine: Data<E>) -> Htt
 pub async fn handle_set_config<E: SnakeEngine + 'static>(
     engine: Data<E>,
     body: Json<E::Params>,
+    training: Data<TrainingLogger>,
 ) -> HttpResponse {
     let name = engine.name();
     if let Err(e) = engine.set_params(body.into_inner()).await {
@@ -318,6 +322,7 @@ pub async fn handle_set_config<E: SnakeEngine + 'static>(
         return HttpResponse::build(status).json(ErrorResponse { error: e });
     }
 
+    log_current_params(engine.get_ref(), &training).await;
     info!("{name} engine params updated via POST /{name}/config");
     HttpResponse::Ok().json(serde_json::json!({"status": "ok", "message": "Parameters updated"}))
 }
@@ -334,7 +339,10 @@ pub async fn handle_set_config<E: SnakeEngine + 'static>(
         (status = 500, description = "Disk write failure", body = ErrorResponse)
     )
 )]
-pub async fn handle_reset_config<E: SnakeEngine + 'static>(engine: Data<E>) -> HttpResponse {
+pub async fn handle_reset_config<E: SnakeEngine + 'static>(
+    engine: Data<E>,
+    training: Data<TrainingLogger>,
+) -> HttpResponse {
     let name = engine.name();
     if let Err(e) = engine.reset_params().await {
         error!("Failed to persist {name} engine defaults to disk: {e}");
@@ -343,9 +351,42 @@ pub async fn handle_reset_config<E: SnakeEngine + 'static>(engine: Data<E>) -> H
         });
     }
 
+    log_current_params(engine.get_ref(), &training).await;
     info!("{name} engine params reset to defaults via POST /{name}/config/reset");
     HttpResponse::Ok()
         .json(serde_json::json!({"status": "ok", "message": "Parameters reset to defaults"}))
+}
+
+/// Record the engine's current params in the params history.
+async fn log_current_params<E: SnakeEngine>(engine: &E, training: &TrainingLogger) {
+    let params = engine.get_params().await;
+    if let Some(hash) = params_hash(&params)
+        && let Ok(json) = serde_json::to_string(&params)
+    {
+        training.log_params_set(engine.name(), hash, json);
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/{engine}/config/history",
+    tag = "Config",
+    params(("engine" = String, Path, description = "Engine name, e.g. `standard`")),
+    security(("api_key" = [])),
+    responses(
+        (status = 200, description = "Params sets the engine has run, newest first", body = ParamsHistoryResponse),
+        (status = 401, description = "Unauthorized"),
+        (status = 500, description = "Database error", body = ErrorResponse)
+    )
+)]
+pub async fn handle_config_history<E: SnakeEngine + 'static>(
+    engine: Data<E>,
+    pool: Data<SqlitePool>,
+) -> HttpResponse {
+    match db::get_params_sets(&pool, engine.name()).await {
+        Ok(history) => HttpResponse::Ok().json(history),
+        Err(error) => HttpResponse::InternalServerError().json(ErrorResponse { error }),
+    }
 }
 
 #[cfg(test)]

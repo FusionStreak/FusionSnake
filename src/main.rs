@@ -308,6 +308,7 @@ impl utoipa::Modify for SecurityAddon {
         engine_routes::handle_get_config,
         engine_routes::handle_set_config,
         engine_routes::handle_reset_config,
+        engine_routes::handle_config_history,
         handle_stats,
         handle_stats_history,
         handle_training_turns,
@@ -327,6 +328,8 @@ impl utoipa::Modify for SecurityAddon {
         responses::PaginatedStatsHistory,
         responses::TrainingAverages,
         responses::TrainingSummary,
+        responses::ParamsSetRecord,
+        responses::ParamsHistoryResponse,
         fusion_models::GameState,
         fusion_models::Game,
         fusion_models::Ruleset,
@@ -380,6 +383,7 @@ async fn main() -> std::io::Result<()> {
     let active_games = create_active_games();
     let training_logger = TrainingLogger::new(pool.clone());
     let engines = engine_registry::EngineRegistry::prime();
+    engines.record_params_sets(&pool).await;
 
     HttpServer::new(move || {
         // Configure CORS to allow requests from any origin
