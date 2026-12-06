@@ -107,6 +107,8 @@ The dashboard is built by `build.rs` and embedded in the binary:
 
 See [`dashboard/README.md`](./dashboard/README.md) for the dev loop.
 
+**Viewing it locally:** browsers refuse to connect to port 6666 (it's on Chrome's and Firefox's blocked "unsafe ports" list, `ERR_UNSAFE_PORT`), so the request never reaches the server. Run the server on another port, e.g. `PORT=8080 cargo run`, and open `http://127.0.0.1:8080/dashboard/`, or use the Vite dev server, which proxies to 6666 itself. Production is unaffected when the server sits behind a reverse proxy on 443.
+
 ## API Endpoints
 
 Per-engine routes (`<engine>` is the engine name, e.g. `standard`):
