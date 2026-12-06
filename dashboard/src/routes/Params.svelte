@@ -10,6 +10,7 @@
   import { Button } from '$lib/components/ui/button'
   import ParamsForm from '../components/ParamsForm.svelte'
   import ParamsHistory from '../components/ParamsHistory.svelte'
+  import ImportParamsDialog from '../components/ImportParamsDialog.svelte'
 
   let {
     engine,
@@ -27,6 +28,7 @@
   let busy = $state(false)
   let saveOpen = $state(false)
   let resetOpen = $state(false)
+  let importOpen = $state(false)
 
   const authEnabled = $derived(status?.auth_enabled)
   const currentHash = $derived(status?.engines.find((e) => e.name === engine)?.params_hash ?? null)
@@ -147,8 +149,11 @@
     {/if}
     <div class="flex gap-2">
       <Button disabled={busy || changes.length === 0} onclick={openSave}>Save</Button>
-      <Button variant="outline" disabled={changes.length === 0} onclick={() => (working = structuredClone(current!))}>
+      <Button variant="outline" disabled={changes.length === 0} onclick={() => (working = $state.snapshot(current!))}>
         Discard edits
+      </Button>
+      <Button variant="outline" disabled={fields.length === 0} onclick={() => (importOpen = true)}>
+        Import JSON
       </Button>
       <Button variant="destructive" class="ml-auto" disabled={busy} onclick={() => (resetOpen = true)}>
         Reset to defaults
@@ -161,6 +166,8 @@
     </p>
   {/if}
 </section>
+
+<ImportParamsDialog bind:open={importOpen} {fields} {working} onimport={(v) => (working = v)} />
 
 <AlertDialog.Root bind:open={saveOpen}>
   <AlertDialog.Content>
