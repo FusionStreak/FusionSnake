@@ -1,0 +1,25 @@
+export const LOW_SAMPLE_GAMES = 20
+
+export function arenaLink(gameId: string, source: string): string | null {
+  return source === 'official_arena'
+    ? `https://arena.battlesnake.com/games/${encodeURIComponent(gameId)}`
+    : null
+}
+
+export function shortHash(h: string | null): string {
+  return h ? `${h.slice(0, 4)}…` : 'unknown'
+}
+
+export function isLowSample(games: number): boolean {
+  return games < LOW_SAMPLE_GAMES
+}
+
+export function timeAgo(iso: string, now: Date = new Date()): string {
+  const secs = Math.max(0, Math.floor((now.getTime() - new Date(iso).getTime()) / 1000))
+  if (secs < 60) return `${secs}s ago`
+  const mins = Math.floor(secs / 60)
+  if (mins < 60) return `${mins}m ago`
+  const hours = Math.floor(mins / 60)
+  if (hours < 24) return `${hours}h ago`
+  return `${Math.floor(hours / 24)}d ago`
+}
