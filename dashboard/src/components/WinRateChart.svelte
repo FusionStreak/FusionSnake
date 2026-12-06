@@ -2,28 +2,29 @@
   import { LineChart } from 'layerchart'
   import * as Card from '$lib/components/ui/card'
   import * as Chart from '$lib/components/ui/chart'
-  import { parseTime } from '$lib/format'
+  import { LOW_SAMPLE_GAMES, parseTime } from '$lib/format'
+  import { rollingWinRate } from '$lib/win-rate'
   import type { StatsHistoryRecord } from '$lib/types'
 
   // `history` is newest first, as served.
   let { history }: { history: StatsHistoryRecord[] } = $props()
 
   const config = {
-    rate: { label: 'Cumulative win rate', color: 'var(--chart-2)' },
+    rate: { label: `Win rate (last ${LOW_SAMPLE_GAMES} games)`, color: 'var(--chart-2)' },
   } satisfies Chart.ChartConfig
 
-  const data = $derived(
-    [...history]
-      .reverse()
-      .map((r) => ({ t: parseTime(r.recorded_at).getTime(), rate: r.cumulative_games > 0 ? (r.cumulative_wins / r.cumulative_games) * 100 : 0 })),
-  )
+  const data = $derived.by(() => {
+    const games = [...history].reverse() // chronological
+    const rates = rollingWinRate(games.map((g) => g.won))
+    return games.map((g, i) => ({ t: parseTime(g.recorded_at).getTime(), rate: rates[i] }))
+  })
 
   const fmtDate = (t: number) => new Date(t).toLocaleDateString()
 </script>
 
 <Card.Root>
   <Card.Header>
-    <Card.Title>Win rate over time</Card.Title>
+    <Card.Title>{config.rate.label}</Card.Title>
   </Card.Header>
   <Card.Content>
     {#if data.length === 0}
