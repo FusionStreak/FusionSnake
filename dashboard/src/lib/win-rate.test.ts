@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { rollingWinRate } from './win-rate'
+import { dayTicks, hashColors, hashWinRates, paramsRuns, rollingWinRate } from './win-rate'
 
 describe('rollingWinRate', () => {
   test('empty input', () => {
@@ -20,5 +20,68 @@ describe('rollingWinRate', () => {
     expect(rates[19]).toBe(100)
     expect(rates[20]).toBe(95)
     expect(rates[39]).toBe(0)
+  })
+})
+
+const g = (hash: string | null, won: boolean, t = 0) => ({ t, won, hash })
+
+describe('paramsRuns', () => {
+  test('splits on hash change, including a reused hash', () => {
+    expect(paramsRuns([g('a', true), g('a', false), g('b', true), g('a', true)])).toEqual([
+      { hash: 'a', start: 0, end: 1 },
+      { hash: 'b', start: 2, end: 2 },
+      { hash: 'a', start: 3, end: 3 },
+    ])
+  })
+
+  test('empty input', () => {
+    expect(paramsRuns([])).toEqual([])
+  })
+
+  test('all legacy rows form one run', () => {
+    expect(paramsRuns([g(null, true), g(null, false)])).toEqual([{ hash: null, start: 0, end: 1 }])
+  })
+})
+
+describe('hashWinRates', () => {
+  test('pools all runs of a hash', () => {
+    const r = hashWinRates([g('a', true), g('b', false), g('a', false), g('a', true)])
+    expect(r.get('a')).toEqual({ rate: (2 / 3) * 100, games: 3 })
+    expect(r.get('b')).toEqual({ rate: 0, games: 1 })
+  })
+})
+
+describe('hashColors', () => {
+  test('cycles chart colours in first-seen order and greys legacy', () => {
+    const hs = ['a', 'b', 'c', 'd', 'e', 'f'].map((h) => g(h, true))
+    const c = hashColors([g(null, true), ...hs, g('a', true)])
+    expect(c.get(null)).toBe('var(--muted-foreground)')
+    expect(c.get('a')).toBe('var(--chart-1)')
+    expect(c.get('e')).toBe('var(--chart-5)')
+    expect(c.get('f')).toBe('var(--chart-1)')
+  })
+})
+
+describe('dayTicks', () => {
+  const day = (d: number, m = 0) => new Date(2026, m, d).getTime()
+
+  test('single day gives one tick at local midnight', () => {
+    const t = new Date(2026, 0, 1, 15).getTime()
+    expect(dayTicks(t, t)).toEqual([day(1)])
+  })
+
+  test('one tick per day', () => {
+    expect(dayTicks(new Date(2026, 0, 1, 15).getTime(), new Date(2026, 0, 3, 1).getTime())).toEqual([
+      day(1),
+      day(2),
+      day(3),
+    ])
+  })
+
+  test('long ranges are thinned to at most 8 and keep the first day', () => {
+    const ticks = dayTicks(new Date(2026, 0, 1, 15).getTime(), day(9, 1))
+    expect(ticks.length).toBeLessThanOrEqual(8)
+    expect(ticks.length).toBeGreaterThan(1)
+    expect(ticks[0]).toBe(day(1))
   })
 })
