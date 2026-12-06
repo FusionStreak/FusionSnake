@@ -33,7 +33,7 @@ CI runs all three in the `dashboard` job.
 `build.rs` at the repo root produces the assets the server serves (via `rust-embed`):
 
 - default: runs `pnpm install --frozen-lockfile` and `pnpm build` here and embeds `dist/`;
-- `SKIP_DASHBOARD_BUILD=1`: embeds a placeholder page, no Node needed;
+- `SKIP_DASHBOARD_BUILD=1`: embeds a placeholder page, no Node needed (any non-empty value other than `0`/`false` skips);
 - `DASHBOARD_DIST=<dir>`: embeds an already-built directory (the Docker image builds the SPA in a Node stage and uses this).
 
 The server serves `index.html` for `/dashboard` and `/dashboard/`, returns 404 for missing assets, and applies a stricter-than-API CSP only under `/dashboard`.

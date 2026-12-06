@@ -102,7 +102,7 @@ The dashboard is built by `build.rs` and embedded in the binary:
 | Mode | How | Use |
 | --- | --- | --- |
 | Default | `pnpm install --frozen-lockfile && pnpm build` in `dashboard/` | Normal builds |
-| `SKIP_DASHBOARD_BUILD=1` | Embeds a placeholder page, no Node needed | Rust-only work, CI Rust jobs |
+| `SKIP_DASHBOARD_BUILD=1` | Embeds a placeholder page, no Node needed (any non-empty value except `0`/`false` skips) | Rust-only work, CI Rust jobs |
 | `DASHBOARD_DIST=<dir>` | Embeds a prebuilt `dist` directory | The Docker image |
 
 See [`dashboard/README.md`](./dashboard/README.md) for the dev loop.
@@ -153,7 +153,7 @@ Then register it in [`EngineRegistry`](./src/engine_registry.rs): add a field, p
 | `PORT` | `6666` | HTTP listen port |
 | `RUST_LOG` | `info` | Log level |
 | `DATABASE_URL` | `sqlite:./data/fusion_snake.db` | SQLite path (WAL mode). Its directory is also where engines keep their files (e.g. params) by default |
-| `SKIP_DASHBOARD_BUILD` | _(unset)_ | Build-time only: embed a placeholder page instead of building the dashboard |
+| `SKIP_DASHBOARD_BUILD` | _(unset)_ | Build-time only: any non-empty value other than `0` or `false` embeds a placeholder page instead of building the dashboard |
 | `DASHBOARD_DIST` | _(unset)_ | Build-time only: embed this prebuilt dashboard directory instead of running pnpm |
 | `API_KEY` | _(unset)_ | Protects training and config endpoints. Unset means auth is disabled (dev only) |
 
