@@ -21,6 +21,8 @@ permissions:
 env:
     CARGO_TERM_COLOR: always
     CARGO_INCREMENTAL: 0
+    # Rust jobs stay Node-free; the `dashboard` job builds the frontend.
+    SKIP_DASHBOARD_BUILD: "1"
 
 jobs:
     fmt:
@@ -130,12 +132,37 @@ jobs:
 
             - run: cargo machete
 
+    dashboard:
+        name: Dashboard
+        runs-on: ubuntu-latest
+        defaults:
+            run:
+                working-directory: dashboard
+        steps:
+            - uses: actions/checkout@v7
+
+            # Version comes from `packageManager` in dashboard/package.json.
+            - uses: pnpm/action-setup@v6
+              with:
+                  package_json_file: dashboard/package.json
+
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 22
+                  cache: pnpm
+                  cache-dependency-path: dashboard/pnpm-lock.yaml
+
+            - run: pnpm install --frozen-lockfile
+            - run: pnpm check
+            - run: pnpm test
+            - run: pnpm build
+
     # Single required status check for branch protection. Add new jobs to
     # `needs` here instead of editing the branch protection rules.
     ci-success:
         name: CI success
         if: always()
-        needs: [fmt, clippy, test, docs, deny, typos, machete]
+        needs: [fmt, clippy, test, docs, deny, typos, machete, dashboard]
         runs-on: ubuntu-latest
         steps:
             - name: Fail if any required job failed or was cancelled

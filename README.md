@@ -62,6 +62,7 @@ src/                          server binary (fusion-snake)
   responses.rs                utoipa-annotated response structs
   auth.rs                     X-API-Key validation (constant-time compare)
   logged_json.rs              JSON extractor that logs raw request bodies
+dashboard/                    Svelte web dashboard, embedded into the binary at build time (see its README)
 crates/
   fusion-core/                SnakeEngine trait and shared engine types
   fusion-models/              Battlesnake API request/response models
@@ -76,7 +77,7 @@ Contributor and AI-agent conventions (commands, architecture rules, migrations, 
 
 ### Local development
 
-Prerequisites: [rustup](https://www.rust-lang.org/tools/install). The toolchain is pinned in `rust-toolchain.toml` (currently 1.100.0), and rustup installs it automatically on first build.
+Prerequisites: [rustup](https://www.rust-lang.org/tools/install). The toolchain is pinned in `rust-toolchain.toml` (currently 1.100.0), and rustup installs it automatically on first build. A normal build also needs [Node.js](https://nodejs.org/) 22+ and [pnpm](https://pnpm.io/) (via `corepack enable`) because `build.rs` builds the dashboard. See [Dashboard](#dashboard) for how to skip or prebuild it.
 
 ```bash
 cargo run
@@ -90,6 +91,22 @@ The server listens on `0.0.0.0:6666` by default.
 docker compose up -d
 ```
 
+## Dashboard
+
+The server hosts a web dashboard at `/dashboard/` (`/dashboard` redirects there). It shows server status, in-progress games, win rates per params set (grouped by engine, source and game type), win rate over time, recent games with links to the arena, and a params editor with save history and diffs.
+
+Reads need no key. Admin actions (saving or resetting params, viewing params history) use the `X-API-Key` header: the dashboard prompts for the key, keeps it in `sessionStorage` only, and asks again after any 401. When `API_KEY` is unset the dashboard shows an "auth disabled" warning and does not ask for a key.
+
+The dashboard is built by `build.rs` and embedded in the binary:
+
+| Mode | How | Use |
+| --- | --- | --- |
+| Default | `pnpm install --frozen-lockfile && pnpm build` in `dashboard/` | Normal builds |
+| `SKIP_DASHBOARD_BUILD=1` | Embeds a placeholder page, no Node needed | Rust-only work, CI Rust jobs |
+| `DASHBOARD_DIST=<dir>` | Embeds a prebuilt `dist` directory | The Docker image |
+
+See [`dashboard/README.md`](./dashboard/README.md) for the dev loop.
+
 ## API Endpoints
 
 Per-engine routes (`<engine>` is the engine name, e.g. `standard`):
@@ -101,12 +118,17 @@ Per-engine routes (`<engine>` is the engine name, e.g. `standard`):
 | `GET /<engine>/config` | API key | Current engine parameters |
 | `POST /<engine>/config` | API key | Update engine parameters (persists to disk) |
 | `POST /<engine>/config/reset` | API key | Revert engine parameters to defaults |
+| `GET /<engine>/config/history` | API key | Every params set saved for the engine |
 
 Server-wide routes:
 
 | Route | Auth | Description |
 | --- | --- | --- |
-| `GET /stats`, `/stats/history` | — | Aggregate and per-game statistics |
+| `GET /stats`, `/stats/history` | — | Aggregate and per-game statistics. History accepts `source` and `game_type` filters and returns `params_hash` and `engine_version` per game |
+| `GET /stats/params` | — | Results per params set (`engine`, `source`, `game_type`, `merge_versions` filters) |
+| `GET /status` | — | Server version, uptime and whether auth is enabled |
+| `GET /status/active-games` | — | Games in progress (optional `?engine=`) |
+| `GET /dashboard/` | — | Web dashboard |
 | `GET /training/turns`, `/training/outcomes`, `/training/summary` | API key | Game data and analytics |
 | `GET /api-doc/openapi.json` | — | OpenAPI spec |
 
@@ -117,7 +139,7 @@ Stats and training endpoints accept an optional `?engine=<name>` filter. Without
 Engines live in their own crates under [`crates/`](./crates), each with its own README. The server handles routing, config endpoints, OpenAPI docs, game tracking, and stats/training logging; an engine only implements [`SnakeEngine`](./crates/fusion-core/src/lib.rs):
 
 - `prime()`: construct/load engine state (params, models, caches, etc.)
-- `name()`: stable identifier — the engine's route prefix (`/<name>`) and the `engine` value on its stats and training rows. Must be lowercase `[a-z0-9_-]` and must not be `stats`, `training`, or `api-doc`.
+- `name()`: stable identifier — the engine's route prefix (`/<name>`) and the `engine` value on its stats and training rows. Must be lowercase `[a-z0-9_-]` and must not be `stats`, `training`, `api-doc`, `status`, or `dashboard`.
 - `info()`: snake appearance (color, head, tail)
 - `get_move(...)`: returns `EngineMoveDecision`
 - `get_params()/set_params()/reset_params()`: runtime config lifecycle. `Params` must implement `Serialize`, `Deserialize` and `utoipa::ToSchema`.
@@ -131,6 +153,8 @@ Then register it in [`EngineRegistry`](./src/engine_registry.rs): add a field, p
 | `PORT` | `6666` | HTTP listen port |
 | `RUST_LOG` | `info` | Log level |
 | `DATABASE_URL` | `sqlite:./data/fusion_snake.db` | SQLite path (WAL mode). Its directory is also where engines keep their files (e.g. params) by default |
+| `SKIP_DASHBOARD_BUILD` | _(unset)_ | Build-time only: embed a placeholder page instead of building the dashboard |
+| `DASHBOARD_DIST` | _(unset)_ | Build-time only: embed this prebuilt dashboard directory instead of running pnpm |
 | `API_KEY` | _(unset)_ | Protects training and config endpoints. Unset means auth is disabled (dev only) |
 
 Engines may define their own variables; see each engine's README (e.g. [standard](./crates/fusion-engine-standard/README.md#configuration)).
@@ -159,9 +183,9 @@ See the [tuning guide](./crates/fusion-arena/TUNING.md) for how the system works
 
 | Workflow | Trigger | What it does |
 | --- | --- | --- |
-| `ci.yml` | Every PR, push to `main` | Parallel `fmt`, `clippy`, `test`, `docs`, `deny` (licenses, bans, sources), `typos` and `machete` jobs; `ci-success` aggregates them (the required check) |
+| `ci.yml` | Every PR, push to `main` | Parallel `fmt`, `clippy`, `test`, `docs`, `deny` (licenses, bans, sources), `typos`, `machete` and `dashboard` (pnpm check, test, build) jobs; `ci-success` aggregates them (the required check) |
 | `rust-canary.yml` | Weekly, manual | Clippy + tests on latest stable; opens a toolchain bump PR when they pass (not required) |
-| `fusionsnake.yml` | Push/PR to `main` touching code | Builds the Docker image; publishes to GHCR on push |
+| `fusionsnake.yml` | Push/PR to `main` touching code | Builds the Docker image (a Node stage builds the dashboard); publishes to GHCR on push |
 | `cargo-deny-advisories.yml` | Dependency changes, weekly | Security advisories via `cargo deny` (not required; ignores in `deny.toml`) |
 | `release-please.yml` | Push to `main` | Release PRs, version bumps and `CHANGELOG.md` from Conventional Commit messages |
 | `release-docker.yml`, `release-check.yml` | Release published | Release image and checks |

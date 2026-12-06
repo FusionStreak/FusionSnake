@@ -4,3 +4,5 @@
 .DS_Store
 .gitignore
 Dockerfile
+/dashboard/node_modules
+/dashboard/dist

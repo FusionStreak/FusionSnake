@@ -1,0 +1,44 @@
+# FusionSnake dashboard
+
+Svelte 5 + Vite + Tailwind + shadcn-svelte single-page app served by the Rust server at `/dashboard/`. It only talks to the server's existing HTTP API (`/status`, `/stats/*`, `/<engine>/config*`), so it has no backend of its own.
+
+Requires Node.js 22+ and pnpm (the version is pinned by `packageManager` in `package.json`; use `corepack enable`).
+
+## Dev loop
+
+```bash
+# terminal 1: the API (use SKIP_DASHBOARD_BUILD=1 to avoid building the SPA twice)
+SKIP_DASHBOARD_BUILD=1 cargo run
+
+# terminal 2
+cd dashboard
+pnpm install
+pnpm dev
+```
+
+Open the URL Vite prints (served under `/dashboard/`). The dev server proxies API paths to `127.0.0.1:6666`, so the browser stays same-origin.
+
+## Checks
+
+```bash
+pnpm check   # svelte-check + tsc for the Vite config
+pnpm test    # vitest
+pnpm build   # production bundle into dist/
+```
+
+CI runs all three in the `dashboard` job.
+
+## How it is embedded
+
+`build.rs` at the repo root produces the assets the server serves (via `rust-embed`):
+
+- default: runs `pnpm install --frozen-lockfile` and `pnpm build` here and embeds `dist/`;
+- `SKIP_DASHBOARD_BUILD=1`: embeds a placeholder page, no Node needed;
+- `DASHBOARD_DIST=<dir>`: embeds an already-built directory (the Docker image builds the SPA in a Node stage and uses this).
+
+The server serves `index.html` for `/dashboard` and `/dashboard/`, returns 404 for missing assets, and applies a stricter-than-API CSP only under `/dashboard`.
+
+## Notes
+
+- The API key is kept in `sessionStorage` (`fusion-snake.api-key`) and sent as `X-API-Key`. Any 401 clears it and prompts again.
+- Add shadcn-svelte components with `pnpm dlx shadcn-svelte@latest add <component>`; run these by hand, not from automation.
