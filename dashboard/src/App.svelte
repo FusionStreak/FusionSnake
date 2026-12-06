@@ -11,6 +11,8 @@
   import Params from './routes/Params.svelte'
   import StatusBar from './components/StatusBar.svelte'
   import UnlockDialog from './components/UnlockDialog.svelte'
+  import ModeToggle from './components/ModeToggle.svelte'
+  import { ModeWatcher } from 'mode-watcher'
 
   let route = $state(parseHash(window.location.hash))
   let status = $state<StatusResponse | null>(null)
@@ -54,6 +56,10 @@
   }
 </script>
 
+<!-- The inline head script mode-watcher injects never runs in a client-only app and the
+     dashboard CSP forbids inline scripts, so use the lite watcher. -->
+<ModeWatcher disableHeadScriptInjection />
+
 <svelte:window onhashchange={() => (route = parseHash(window.location.hash))} />
 
 <header class="flex flex-wrap items-center gap-4 border-b p-4">
@@ -83,6 +89,7 @@
         {auth.key ? 'Unlocked' : 'Unlock'}
       </Button>
     {/if}
+    <ModeToggle />
   </div>
 </header>
 
