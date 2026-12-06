@@ -97,6 +97,7 @@ const CREATE_PARAMS_SETS: &str = r"
         params_hash TEXT NOT NULL,
         params      TEXT NOT NULL,
         first_seen  TEXT NOT NULL,
+        last_activated TEXT,
         PRIMARY KEY (engine, params_hash)
     )
 ";
@@ -107,6 +108,17 @@ async fn create_params_sets_table(pool: &SqlitePool) {
         .execute(pool)
         .await
         .expect("Failed to create params_sets table");
+    if !has_column(pool, "params_sets", "last_activated").await {
+        sqlx::query("ALTER TABLE params_sets ADD COLUMN last_activated TEXT")
+            .execute(pool)
+            .await
+            .expect("Failed to add last_activated column to params_sets");
+        info!("Migrated params_sets table: added 'last_activated' column");
+    }
+    sqlx::query("UPDATE params_sets SET last_activated = first_seen WHERE last_activated IS NULL")
+        .execute(pool)
+        .await
+        .expect("Failed to backfill params_sets.last_activated");
 }
 
 /// Add nullable columns recording which params and build played each game.
@@ -669,25 +681,65 @@ pub fn format_params_hash(hash: u64) -> String {
     format!("{hash:016x}")
 }
 
-/// Record the first time `engine` ran the params identified by `params_hash`.
-/// Later sightings of the same hash are ignored. Errors are logged.
+/// Record that `engine` is now running the params identified by `params_hash`.
+///
+/// A new hash gets a row; a known hash keeps its `first_seen` and only has
+/// `last_activated` bumped, so history stays ordered by activation. Errors are logged.
 pub async fn insert_params_set(
     pool: &SqlitePool,
     engine: &str,
     params_hash: &str,
     params_json: &str,
 ) {
-    let first_seen = format_timestamp(time::OffsetDateTime::now_utc());
+    upsert_params_set(
+        pool,
+        engine,
+        params_hash,
+        params_json,
+        &format_timestamp(time::OffsetDateTime::now_utc()),
+    )
+    .await;
+}
+
+/// Like [`insert_params_set`], but for server startup: if `params_hash` is already
+/// the most recently activated set, nothing changes, so restarts don't reorder history.
+pub async fn record_startup_params_set(
+    pool: &SqlitePool,
+    engine: &str,
+    params_hash: &str,
+    params_json: &str,
+) {
+    match sqlx::query_scalar::<_, String>(
+        "SELECT params_hash FROM params_sets WHERE engine = ?1 ORDER BY last_activated DESC LIMIT 1",
+    )
+    .bind(engine)
+    .fetch_optional(pool)
+    .await
+    {
+        Ok(Some(latest)) if latest == params_hash => {}
+        Ok(_) => insert_params_set(pool, engine, params_hash, params_json).await,
+        Err(e) => error!("Failed to query latest params set: {e}"),
+    }
+}
+
+async fn upsert_params_set(
+    pool: &SqlitePool,
+    engine: &str,
+    params_hash: &str,
+    params_json: &str,
+    at: &str,
+) {
     if let Err(e) = sqlx::query(
         r"
-        INSERT OR IGNORE INTO params_sets (engine, params_hash, params, first_seen)
-        VALUES (?1, ?2, ?3, ?4)
+        INSERT INTO params_sets (engine, params_hash, params, first_seen, last_activated)
+        VALUES (?1, ?2, ?3, ?4, ?4)
+        ON CONFLICT(engine, params_hash) DO UPDATE SET last_activated = excluded.last_activated
         ",
     )
     .bind(engine)
     .bind(params_hash)
     .bind(params_json)
-    .bind(first_seen)
+    .bind(at)
     .execute(pool)
     .await
     {
@@ -695,13 +747,13 @@ pub async fn insert_params_set(
     }
 }
 
-/// Every params set `engine` has run, newest first.
+/// Every params set `engine` has run, most recently activated first.
 pub async fn get_params_sets(
     pool: &SqlitePool,
     engine: &str,
 ) -> Result<responses::ParamsHistoryResponse, String> {
     match sqlx::query(
-        "SELECT params_hash, params, first_seen FROM params_sets WHERE engine = ?1 ORDER BY first_seen DESC",
+        "SELECT params_hash, params, first_seen, COALESCE(last_activated, first_seen) AS last_activated FROM params_sets WHERE engine = ?1 ORDER BY COALESCE(last_activated, first_seen) DESC",
     )
     .bind(engine)
     .fetch_all(pool)
@@ -715,6 +767,7 @@ pub async fn get_params_sets(
                     params: serde_json::from_str(&r.get::<String, _>("params"))
                         .unwrap_or(serde_json::Value::Null),
                     first_seen: r.get("first_seen"),
+                    last_activated: r.get("last_activated"),
                 })
                 .collect();
             let count = data.len();
@@ -1117,6 +1170,7 @@ pub struct OutcomeFilter<'a> {
 /// Rows with a NULL `params_hash` (legacy data) group together as one
 /// "unknown" row. With `merge_versions` the engine version is ignored and
 /// reported as `None`.
+// `i64` counts to `f64` for a percentage; precision loss only past 2^53 games.
 #[allow(clippy::cast_precision_loss)]
 pub async fn get_params_comparison(
     pool: &SqlitePool,
@@ -1137,8 +1191,8 @@ pub async fn get_params_comparison(
                MAX(recorded_at) AS last_played
         FROM outcomes
         WHERE (?1 IS NULL OR engine = ?1)
-          AND (?2 IS NULL OR source = ?2)
-          AND (?3 IS NULL OR game_type = ?3)
+          AND (?2 IS NULL OR COALESCE(source, 'unknown') = ?2)
+          AND (?3 IS NULL OR COALESCE(game_type, 'unknown') = ?3)
         GROUP BY engine, params_hash, version_key
         ORDER BY last_played DESC
         ",
@@ -1188,6 +1242,7 @@ pub async fn get_params_comparison(
 }
 
 /// Recent per-game stats for win-rate-over-time visualisation.
+// `i64` counts to `f64` for a percentage; precision loss only past 2^53 games.
 #[allow(clippy::cast_precision_loss)]
 pub async fn get_stats_history(
     pool: &SqlitePool,
@@ -1214,8 +1269,8 @@ pub async fn get_stats_history(
             COUNT(*)   OVER (ORDER BY o.recorded_at ROWS UNBOUNDED PRECEDING) AS cumulative_games
         FROM outcomes o
         WHERE (?1 IS NULL OR o.engine = ?1)
-          AND (?2 IS NULL OR o.source = ?2)
-          AND (?3 IS NULL OR o.game_type = ?3)
+          AND (?2 IS NULL OR COALESCE(o.source, 'unknown') = ?2)
+          AND (?3 IS NULL OR COALESCE(o.game_type, 'unknown') = ?3)
         ORDER BY o.recorded_at DESC
         LIMIT ?4
         ",
@@ -1381,8 +1436,91 @@ mod tests {
         insert_params_set(&pool, "standard", "00000000000000bb", r#"{"w":2}"#).await;
         let history = get_params_sets(&pool, "standard").await.unwrap();
         assert_eq!(history.count, 2);
-        assert_eq!(history.data[0].params_hash, "00000000000000bb"); // newest first
+        assert_eq!(history.data[0].params_hash, "00000000000000bb"); // most recently activated first
         assert_eq!(history.data[1].params, serde_json::json!({"w": 1}));
+    }
+
+    async fn force_params_set(pool: &SqlitePool, hash: &str, at: &str) {
+        upsert_params_set(pool, "standard", hash, "{}", at).await;
+    }
+
+    #[actix_web::test]
+    async fn reactivating_a_params_set_moves_it_to_the_front() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        force_params_set(&pool, "a", "2026-01-01T00:00:00.000000000+00:00").await;
+        force_params_set(&pool, "b", "2026-01-02T00:00:00.000000000+00:00").await;
+        force_params_set(&pool, "a", "2026-01-03T00:00:00.000000000+00:00").await;
+        let h = get_params_sets(&pool, "standard").await.unwrap();
+        let order: Vec<&str> = h.data.iter().map(|r| r.params_hash.as_str()).collect();
+        assert_eq!(order, ["a", "b"]);
+        assert_eq!(h.data[0].first_seen, "2026-01-01T00:00:00.000000000+00:00");
+        assert_eq!(
+            h.data[0].last_activated,
+            "2026-01-03T00:00:00.000000000+00:00"
+        );
+    }
+
+    #[actix_web::test]
+    async fn startup_rerecording_current_hash_does_not_reorder() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        force_params_set(&pool, "a", "2026-01-01T00:00:00.000000000+00:00").await;
+        force_params_set(&pool, "b", "2026-01-02T00:00:00.000000000+00:00").await;
+        record_startup_params_set(&pool, "standard", "b", "{}").await;
+        let h = get_params_sets(&pool, "standard").await.unwrap();
+        assert_eq!(h.data[0].params_hash, "b");
+        assert_eq!(
+            h.data[0].last_activated,
+            "2026-01-02T00:00:00.000000000+00:00"
+        );
+        // A different hash at startup does become the newest.
+        record_startup_params_set(&pool, "standard", "a", "{}").await;
+        let h = get_params_sets(&pool, "standard").await.unwrap();
+        assert_eq!(h.data[0].params_hash, "a");
+    }
+
+    #[actix_web::test]
+    async fn last_activated_migration_backfills_and_is_idempotent() {
+        let pool = memory_pool().await;
+        sqlx::query(
+            "CREATE TABLE params_sets (engine TEXT NOT NULL, params_hash TEXT NOT NULL, params TEXT NOT NULL, first_seen TEXT NOT NULL, PRIMARY KEY (engine, params_hash))",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO params_sets VALUES ('standard', 'a', '{}', 'T1')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        run_migrations(&pool).await;
+        run_migrations(&pool).await;
+        let h = get_params_sets(&pool, "standard").await.unwrap();
+        assert_eq!(h.count, 1);
+        assert_eq!(h.data[0].last_activated, "T1");
+    }
+
+    #[actix_web::test]
+    async fn unknown_filter_matches_legacy_null_source_and_game_type() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        sqlx::query(
+            "INSERT INTO outcomes (engine, game_id, won, is_draw, total_turns, total_food_eaten, source, game_type, max_length_reached, recorded_at)
+             VALUES ('standard', 'old', 1, 0, 10, 1, NULL, NULL, 3, 'T1')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let filter = OutcomeFilter {
+            engine: None,
+            source: Some("unknown"),
+            game_type: Some("unknown"),
+        };
+        let cmp = get_params_comparison(&pool, &filter, false).await.unwrap();
+        assert_eq!(cmp.count, 1);
+        assert_eq!(cmp.data[0].games, 1);
+        let hist = get_stats_history(&pool, &filter, 10).await.unwrap();
+        assert_eq!(hist.data.len(), 1);
     }
 
     #[actix_web::test]

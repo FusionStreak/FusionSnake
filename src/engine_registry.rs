@@ -89,7 +89,8 @@ async fn record_engine_params<E: SnakeEngine>(pool: &SqlitePool, engine: &E) {
     if let Some(hash) = params_hash(&params)
         && let Ok(json) = serde_json::to_string(&params)
     {
-        db::insert_params_set(pool, engine.name(), &db::format_params_hash(hash), &json).await;
+        db::record_startup_params_set(pool, engine.name(), &db::format_params_hash(hash), &json)
+            .await;
     }
 }
 

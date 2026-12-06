@@ -93,7 +93,7 @@ docker compose up -d
 
 ## Dashboard
 
-The server hosts a web dashboard at `/dashboard/` (`/dashboard` redirects there). It shows server status, in-progress games, win rates per params set (grouped by engine, source and game type), win rate over time, recent games with links to the arena, and a params editor with save history and diffs.
+The server hosts a web dashboard at `/dashboard/` (`/dashboard` redirects there). It shows server status, in-progress games, win rates per params set (grouped by engine, source and game type), rolling win rate (last 20 games), recent games with links to the arena, and a params editor with save history and diffs.
 
 Reads need no key. Admin actions (saving or resetting params, viewing params history) use the `X-API-Key` header: the dashboard prompts for the key, keeps it in `sessionStorage` only, and asks again after any 401. When `API_KEY` is unset the dashboard shows an "auth disabled" warning and does not ask for a key.
 
@@ -118,7 +118,7 @@ Per-engine routes (`<engine>` is the engine name, e.g. `standard`):
 | `GET /<engine>/config` | API key | Current engine parameters |
 | `POST /<engine>/config` | API key | Update engine parameters (persists to disk) |
 | `POST /<engine>/config/reset` | API key | Revert engine parameters to defaults |
-| `GET /<engine>/config/history` | API key | Every params set saved for the engine |
+| `GET /<engine>/config/history` | API key | Every params set the engine has run, most recently activated first (each with `first_seen` and `last_activated`) |
 
 Server-wide routes:
 
