@@ -13,6 +13,7 @@
   import UnlockDialog from './components/UnlockDialog.svelte'
   import ModeToggle from './components/ModeToggle.svelte'
   import { ModeWatcher } from 'mode-watcher'
+  import { Toaster } from '$lib/components/ui/sonner'
 
   let route = $state(parseHash(window.location.hash))
   let status = $state<StatusResponse | null>(null)
@@ -59,6 +60,7 @@
 <!-- The inline head script mode-watcher injects never runs in a client-only app and the
      dashboard CSP forbids inline scripts, so use the lite watcher. -->
 <ModeWatcher disableHeadScriptInjection />
+<Toaster position="bottom-right" />
 
 <svelte:window onhashchange={() => (route = parseHash(window.location.hash))} />
 
