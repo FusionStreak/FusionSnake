@@ -81,7 +81,7 @@
   {#if route.name === 'overview'}
     <Overview {engine} {status} />
   {:else if route.name === 'params'}
-    <Params engine={route.engine} query={route.query} />
+    <Params engine={route.engine} query={route.query} {status} />
   {:else}
     <p>Not found. <a class="underline" href="#/">Back to overview</a></p>
   {/if}
