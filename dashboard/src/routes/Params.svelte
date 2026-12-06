@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { toast } from 'svelte-sonner'
   import { apiGet, apiPost, UnauthorizedError } from '$lib/api'
   import { auth } from '$lib/auth.svelte'
   import { diffParams } from '$lib/params-diff'
@@ -7,7 +8,6 @@
   import { shortHash } from '$lib/format'
   import { fieldsFromSchema, paramsSchemaName, type Field } from '$lib/params-schema'
   import type { ActiveGamesResponse, ParamsHistoryResponse, ParamsSetRecord, StatusResponse } from '$lib/types'
-  import * as Alert from '$lib/components/ui/alert'
   import * as AlertDialog from '$lib/components/ui/alert-dialog'
   import { Button } from '$lib/components/ui/button'
   import ParamsForm from '../components/ParamsForm.svelte'
@@ -26,12 +26,10 @@
   let history = $state<ParamsSetRecord[]>([])
   let activeGames = $state(0)
   let loadError = $state<string | null>(null)
-  let saveError = $state<string | null>(null)
   let busy = $state(false)
   let saveOpen = $state(false)
   let resetOpen = $state(false)
   let importOpen = $state(false)
-  let loadedFrom = $state<string | null>(null)
 
   const authEnabled = $derived(status?.auth_enabled)
   const currentHash = $derived(status?.engines.find((e) => e.name === engine)?.params_hash ?? null)
@@ -58,7 +56,6 @@
       current = cfg
       working = structuredClone(cfg)
       history = hist.data
-      loadedFrom = null
       loadError = null
     } catch (err) {
       openapi = null
@@ -92,21 +89,22 @@
   })
 
   async function openSave() {
-    saveError = null
     await refreshActive()
     saveOpen = true
   }
 
   async function save() {
     busy = true
-    saveError = null
     try {
       await apiPost(`/${encodeURIComponent(engine)}/config`, working)
       saveOpen = false
+      toast.success(`Params saved for ${engine}`, {
+        description: activeGames > 0 ? 'Games in progress keep their starting params.' : 'New games use these values.',
+      })
       await load()
     } catch (err) {
       saveOpen = false
-      fail(err, (m) => (saveError = m))
+      fail(err, (m) => toast.error('Params not saved', { description: m }))
     } finally {
       busy = false
     }
@@ -114,14 +112,14 @@
 
   async function reset() {
     busy = true
-    saveError = null
     try {
       await apiPost(`/${encodeURIComponent(engine)}/config/reset`)
       resetOpen = false
+      toast.success(`Params reset to defaults for ${engine}`)
       await load()
     } catch (err) {
       resetOpen = false
-      fail(err, (m) => (saveError = m))
+      fail(err, (m) => toast.error('Params not reset', { description: m }))
     } finally {
       busy = false
     }
@@ -130,13 +128,17 @@
   function loadPast(params: Record<string, unknown>, hash: string) {
     // Older sets lack params added since; keep the current values for those.
     working = mergeParams($state.snapshot(current!), params)
-    loadedFrom = hash
     window.scrollTo({ top: 0, behavior: 'smooth' })
+    toast.info(`Loaded ${shortHash(hash)} into the form`, { description: 'Review, then Save to apply.' })
+  }
+
+  function imported(values: Record<string, unknown>) {
+    working = values
+    toast.info('Imported JSON into the form', { description: 'Review, then Save to apply.' })
   }
 
   function discard() {
     working = $state.snapshot(current!)
-    loadedFrom = null
   }
 
   function show(v: unknown): string {
@@ -150,19 +152,8 @@
   {#if loadError}
     <p class="text-sm text-destructive">Failed to load params: {loadError}</p>
   {/if}
-  {#if saveError}
-    <Alert.Root variant="destructive">
-      <Alert.Title>Not saved</Alert.Title>
-      <Alert.Description>{saveError}</Alert.Description>
-    </Alert.Root>
-  {/if}
 
   {#if current}
-    {#if loadedFrom && changes.length > 0}
-      <p class="text-sm text-muted-foreground">
-        Loaded <span class="font-mono">{shortHash(loadedFrom)}</span> into the form. Review, then Save to apply.
-      </p>
-    {/if}
     {#if fields.length === 0}
       <p class="text-sm text-muted-foreground">No params schema found for this engine.</p>
     {:else}
@@ -188,7 +179,7 @@
   {/if}
 </section>
 
-<ImportParamsDialog bind:open={importOpen} {fields} {working} onimport={(v) => (working = v)} />
+<ImportParamsDialog bind:open={importOpen} {fields} {working} onimport={imported} />
 
 <AlertDialog.Root bind:open={saveOpen}>
   <AlertDialog.Content>

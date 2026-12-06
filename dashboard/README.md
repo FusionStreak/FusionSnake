@@ -42,6 +42,7 @@ The server serves `index.html` for `/dashboard` and `/dashboard/`, returns 404 f
 
 - **Import JSON** on the params page takes a pasted or chosen params file (e.g. a tuning run's `best.json` / `promoted.json`), checks keys and types against the engine schema, and merges it into the form. Keys left out keep their values; nothing is saved until Save.
 - **Load into form** in Params history copies a past set's recorded values into the form; it is disabled for the current set, and nothing is saved until Save.
+- Save, reset, load and import results show as toasts (`svelte-sonner`, `<Toaster>` in `App.svelte`). Page-load errors stay inline, since they persist until fixed.
 - The **Win rate** chart colours its 20-game rolling line by params set (categorical `--series-1..6` in `app.css`, in first-seen order; `unknown` is grey), draws a dashed line at each set's overall win rate, and a 50-game trend line. Helpers are in `src/lib/win-rate.ts`.
 - Dark mode uses `mode-watcher` (`ModeWatcher` in `App.svelte`, toggle in `components/ModeToggle.svelte`). It follows the OS setting until toggled, then remembers the choice in `localStorage`. Its inline head script is disabled because the dashboard CSP blocks inline scripts.
 - The API key is kept in `sessionStorage` (`fusion-snake.api-key`) and sent as `X-API-Key`. Any 401 clears it and prompts again.

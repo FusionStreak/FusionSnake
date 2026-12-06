@@ -142,3 +142,8 @@
 		@apply font-mono;
 	}
 }
+
+/* svelte-sonner sets its own sans-serif stack; match the dashboard's font. */
+.toaster[data-sonner-toaster] {
+	font-family: inherit;
+}
