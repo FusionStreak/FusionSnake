@@ -230,7 +230,7 @@ pub struct TrainingSummary {
     pub lost_games: Option<TrainingAverages>,
 }
 
-/// One params set an engine has run, with when it was first seen.
+/// One params set an engine has run, with when it was first seen and last activated.
 #[derive(Serialize, ToSchema)]
 pub struct ParamsSetRecord {
     /// Hash of the params, as stored in `outcomes.params_hash`.
@@ -240,9 +240,11 @@ pub struct ParamsSetRecord {
     pub params: serde_json::Value,
     /// RFC 3339 timestamp of first sighting.
     pub first_seen: String,
+    /// RFC 3339 timestamp of the most recent time these params became active.
+    pub last_activated: String,
 }
 
-/// Params history for one engine, newest first.
+/// Params history for one engine, most recently activated first.
 #[derive(Serialize, ToSchema)]
 pub struct ParamsHistoryResponse {
     pub data: Vec<ParamsSetRecord>,
