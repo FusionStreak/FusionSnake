@@ -65,23 +65,26 @@ describe('hashColors', () => {
 describe('dayTicks', () => {
   const day = (d: number, m = 0) => new Date(2026, m, d).getTime()
 
-  test('single day gives one tick at local midnight', () => {
+  test('a range inside one day gives a single in-range tick at the start', () => {
     const t = new Date(2026, 0, 1, 15).getTime()
-    expect(dayTicks(t, t)).toEqual([day(1)])
+    expect(dayTicks(t, t)).toEqual([t])
+    expect(dayTicks(t, t + 3_600_000)).toEqual([t])
   })
 
-  test('one tick per day', () => {
+  test('one tick per midnight inside the range, never before the first game', () => {
     expect(dayTicks(new Date(2026, 0, 1, 15).getTime(), new Date(2026, 0, 3, 1).getTime())).toEqual([
-      day(1),
       day(2),
       day(3),
     ])
+    expect(dayTicks(day(1), day(2))).toEqual([day(1), day(2)])
   })
 
-  test('long ranges are thinned to at most 8 and keep the first day', () => {
-    const ticks = dayTicks(new Date(2026, 0, 1, 15).getTime(), day(9, 1))
+  test('long ranges are thinned to at most 8, all in range', () => {
+    const minT = new Date(2026, 0, 1, 15).getTime()
+    const ticks = dayTicks(minT, day(9, 1))
     expect(ticks.length).toBeLessThanOrEqual(8)
     expect(ticks.length).toBeGreaterThan(1)
-    expect(ticks[0]).toBe(day(1))
+    expect(ticks[0]).toBe(day(2))
+    expect(ticks.every((t) => t >= minT)).toBe(true)
   })
 })

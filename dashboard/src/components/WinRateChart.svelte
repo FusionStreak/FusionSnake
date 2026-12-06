@@ -45,14 +45,14 @@
         color,
         data: games.slice(run.start, end + 1).map((g, k) => ({ t: g.t, rate: rate[run.start + k] })),
       })
-      const avg = rates.get(run.hash)!.rate
+      const avg = rates.get(run.hash)!
       series.push({
         key: `lvl-${i}`,
-        label: `Set avg · ${shortHash(run.hash)}`,
+        label: `Set avg · ${shortHash(run.hash)} (${avg.games} games)`,
         color,
         data: [
-          { t: games[run.start].t, rate: avg },
-          { t: games[run.end].t, rate: avg },
+          { t: games[run.start].t, rate: avg.rate },
+          { t: games[run.end].t, rate: avg.rate },
         ],
         props: { 'stroke-dasharray': '4 4' },
       })
