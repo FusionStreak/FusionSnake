@@ -32,5 +32,8 @@
     "typescript": "~6.0.3",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "mode-watcher": "^1.1.0"
   }
 }
