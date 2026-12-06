@@ -1,3 +1,78 @@
-<section>
-  <h2 class="text-lg font-semibold">Overview</h2>
-</section>
+<script lang="ts">
+  import { apiGet } from '$lib/api'
+  import { poll } from '$lib/poll.svelte'
+  import { buildQuery, type Filters } from '$lib/query'
+  import type {
+    ActiveGameRecord,
+    ActiveGamesResponse,
+    PaginatedStatsHistory,
+    ParamsComparisonResponse,
+    ParamsComparisonRow,
+    StatsHistoryRecord,
+    StatusResponse,
+  } from '$lib/types'
+  import Filtersbar from '../components/Filters.svelte'
+  import ActiveGames from '../components/ActiveGames.svelte'
+  import ParamsComparison from '../components/ParamsComparison.svelte'
+  import WinRateChart from '../components/WinRateChart.svelte'
+  import RecentGames from '../components/RecentGames.svelte'
+
+  let { engine, status }: { engine: string; status: StatusResponse | null } = $props()
+
+  let filters = $state<Filters>({ source: 'official_arena', gameType: 'all', mergeVersions: false })
+  let games = $state<ActiveGameRecord[]>([])
+  let rows = $state<ParamsComparisonRow[]>([])
+  let history = $state<StatsHistoryRecord[]>([])
+  let error = $state<string | null>(null)
+
+  const currentHash = $derived(status?.engines.find((e) => e.name === engine)?.params_hash ?? null)
+
+  // Re-subscribes (and so re-fetches immediately) whenever the engine changes.
+  $effect(() => {
+    if (!engine) return
+    const e = engine
+    return poll(async () => {
+      const res = await apiGet<ActiveGamesResponse>(
+        `/status/active-games?engine=${encodeURIComponent(e)}`,
+      )
+      games = res.data
+    }, 5000)
+  })
+
+  // Re-subscribes whenever the engine or any filter changes.
+  $effect(() => {
+    if (!engine) return
+    const e = engine
+    const f = { ...filters }
+    return poll(async () => {
+      try {
+        const [cmp, hist] = await Promise.all([
+          apiGet<ParamsComparisonResponse>(`/stats/params${buildQuery(e, f)}`),
+          apiGet<PaginatedStatsHistory>(`/stats/history${buildQuery(e, { ...f, mergeVersions: false }, { limit: '1000' })}`),
+        ])
+        rows = cmp.data
+        history = hist.data
+        error = null
+      } catch (err) {
+        error = err instanceof Error ? err.message : String(err)
+      }
+    }, 60000)
+  })
+</script>
+
+<div class="flex flex-col gap-4">
+  <Filtersbar bind:filters />
+  {#if error}
+    <p class="text-sm text-destructive">Failed to load stats: {error}</p>
+  {/if}
+  <ActiveGames {games} />
+  <ParamsComparison
+    {rows}
+    {engine}
+    {currentHash}
+    currentVersion={status?.version ?? null}
+    mergeVersions={filters.mergeVersions}
+  />
+  <WinRateChart {history} />
+  <RecentGames {history} />
+</div>
