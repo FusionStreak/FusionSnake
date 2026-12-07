@@ -11,7 +11,7 @@ COPY dashboard/ ./
 RUN pnpm build
 
 # Keep in sync with rust-toolchain.toml.
-FROM rust:1.100.0-slim AS builder
+FROM rust:1.100.1-slim AS builder
 
 COPY . /usr/app
 WORKDIR /usr/app
