@@ -3,6 +3,6 @@
 # Cargo.toml and the Dockerfile together once latest stable passes. To bump by
 # hand, run `.github/scripts/bump-rust-toolchain.sh <version>`.
 [toolchain]
-channel = "1.100.0"
+channel = "1.100.1"
 components = ["clippy", "rustfmt"]
 profile = "minimal"
