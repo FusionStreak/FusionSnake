@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0](https://github.com/FusionStreak/FusionSnake/compare/v0.7.0...v0.8.0) (2026-12-14)
+
+
+### Features
+
+* **arena:** fetch Arena game facts and ratings in the background ([74b4227](https://github.com/FusionStreak/FusionSnake/commit/74b42271c34b8111de6f158a369400f2a367d9fa))
+* **arena:** parse Arena API config ([ab6d000](https://github.com/FusionStreak/FusionSnake/commit/ab6d00007f5fef18dd9bfafdd0121fb51e600ae1))
+* **arena:** parse Arena game, ratings and leaderboard responses ([4712830](https://github.com/FusionStreak/FusionSnake/commit/471283005e2c1d31439217e037fcd396aebabe2f))
+* **dashboard:** add Arena rating chart and deaths panel ([0fc299b](https://github.com/FusionStreak/FusionSnake/commit/0fc299b0c0e49e7f2bfbafbbe3f875cceb32622f))
+* **dashboard:** show placement, death and rating change per game ([d9a3ced](https://github.com/FusionStreak/FusionSnake/commit/d9a3ced00ece0f2ab04dbd5d14d626d88169947d))
+* **db:** add Arena tables and record our per-game snake id ([1f5b631](https://github.com/FusionStreak/FusionSnake/commit/1f5b631debea1084badfb0a70e7f047b9105988d))
+* **db:** store Arena game facts, ratings and leaderboards ([52a7eae](https://github.com/FusionStreak/FusionSnake/commit/52a7eaef75f8cd33c928472d667daa8ea79ff463))
+* record player count per game and treat Duels as Standard ([53e3c9b](https://github.com/FusionStreak/FusionSnake/commit/53e3c9b5b19aad99d316393759abfad51d253ee8))
+* **stats:** expose Arena placement, deaths and rating ([25bc675](https://github.com/FusionStreak/FusionSnake/commit/25bc675ac860ff2ce24840dd4c053e0b9291007c))
+
+
+### Bug Fixes
+
+* **arena:** back off retries for stuck Arena games ([3e480da](https://github.com/FusionStreak/FusionSnake/commit/3e480da567fd5965b449f2816c60775bc63ccad8))
+* **arena:** record untracked games' source from the User-Agent ([bf6c7e6](https://github.com/FusionStreak/FusionSnake/commit/bf6c7e6a00f23a7c8778b180c12050c89c808acf))
+* **dashboard:** humanize hyphenated Arena death causes ([86c9519](https://github.com/FusionStreak/FusionSnake/commit/86c9519c5a1e1c2b2b6a439d71ce06387f873507))
+* **db:** log Arena query failures once ([5b5805d](https://github.com/FusionStreak/FusionSnake/commit/5b5805de4c8497beecef2a22b1bf7f73c5d38032))
+* **deps:** bump serde_json to 1.0.157 for RustSec advisories ([a66b61b](https://github.com/FusionStreak/FusionSnake/commit/a66b61ba449de73f8ad8e6e351f4c483bbfe2453))
+
 ## [0.7.0](https://github.com/FusionStreak/FusionSnake/compare/v0.6.3...v0.7.0) (2026-12-06)
 
 
