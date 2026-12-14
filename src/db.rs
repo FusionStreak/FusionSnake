@@ -820,8 +820,6 @@ pub async fn insert_outcome(
 // ---------------------------------------------------------------------------
 
 /// An Arena game that still needs facts fetched.
-// Used by the Arena worker in a later task.
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingArenaGame {
     pub engine: String,
@@ -830,16 +828,12 @@ pub struct PendingArenaGame {
     pub you_id: Option<String>,
 }
 
-// Used by the Arena worker in a later task.
-#[allow(dead_code)]
 fn sql_err(what: &str, e: &sqlx::Error) -> String {
     error!("Failed to {what}: {e}");
     format!("Failed to {what}: {e}")
 }
 
 /// Arena outcomes with no `arena_games` row yet, or one still `pending`, oldest first.
-// Used by the Arena worker in a later task.
-#[allow(dead_code)]
 pub async fn pending_arena_games(
     pool: &SqlitePool,
     limit: i64,
@@ -870,8 +864,6 @@ pub async fn pending_arena_games(
 }
 
 /// Store the facts fetched for one Arena game.
-// Used by the Arena worker in a later task.
-#[allow(dead_code)]
 pub async fn upsert_arena_game(
     pool: &SqlitePool,
     engine: &str,
@@ -911,8 +903,6 @@ pub async fn upsert_arena_game(
 }
 
 /// Record that the Arena has no such game, so it is not retried.
-// Used by the Arena worker in a later task.
-#[allow(dead_code)]
 pub async fn mark_arena_game_missing(
     pool: &SqlitePool,
     engine: &str,
@@ -942,8 +932,6 @@ pub async fn mark_arena_game_missing(
 }
 
 /// Store a snake's rating history. Returns the number of rows written.
-// Used by the Arena worker in a later task.
-#[allow(dead_code)]
 pub async fn upsert_ratings(
     pool: &SqlitePool,
     engine: &str,
@@ -984,8 +972,6 @@ pub async fn upsert_ratings(
 }
 
 /// Store leaderboard metadata.
-// Used by the Arena worker in a later task.
-#[allow(dead_code)]
 pub async fn upsert_leaderboards(pool: &SqlitePool, lbs: &[Leaderboard]) -> Result<(), String> {
     let mut tx = pool
         .begin()
@@ -1016,8 +1002,6 @@ pub async fn upsert_leaderboards(pool: &SqlitePool, lbs: &[Leaderboard]) -> Resu
 }
 
 /// Override `placement` from the leaderboard entry. Only existing `arena_games` rows change.
-// Used by the Arena worker in a later task.
-#[allow(dead_code)]
 pub async fn set_arena_placements(
     pool: &SqlitePool,
     engine: &str,
