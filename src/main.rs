@@ -375,6 +375,7 @@ async fn handle_stats_deaths(
     match db::get_death_stats(&pool, &filter).await {
         Ok(data) => HttpResponse::Ok().json(data),
         Err(msg) => {
+            log::error!("{msg}");
             HttpResponse::InternalServerError().json(responses::ErrorResponse { error: msg })
         }
     }
@@ -417,6 +418,7 @@ async fn handle_stats_rating(
     match db::get_rating_series(&pool, &filter).await {
         Ok(data) => HttpResponse::Ok().json(data),
         Err(msg) => {
+            log::error!("{msg}");
             HttpResponse::InternalServerError().json(responses::ErrorResponse { error: msg })
         }
     }

@@ -828,8 +828,8 @@ pub struct PendingArenaGame {
     pub you_id: Option<String>,
 }
 
+/// Formats a query failure. Does not log: callers log once, with their own context.
 fn sql_err(what: &str, e: &sqlx::Error) -> String {
-    error!("Failed to {what}: {e}");
     format!("Failed to {what}: {e}")
 }
 
