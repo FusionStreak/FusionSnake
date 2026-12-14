@@ -10,6 +10,9 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 use utoipa::OpenApi;
 use utoipa::openapi::security::{ApiKey as ApiKeyScheme, ApiKeyValue, SecurityScheme};
 
+// Items are used by the Arena worker in a later task.
+#[allow(dead_code)]
+mod arena;
 mod auth;
 mod dashboard;
 mod db;
