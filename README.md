@@ -164,7 +164,7 @@ Then register it in [`EngineRegistry`](./src/engine_registry.rs): add a field, p
 | `ARENA_SNAKES` | _(unset)_ | Comma-separated `engine=<uuid>` pairs mapping an engine to its Arena snake id. An unknown engine or invalid UUID makes the server exit at startup |
 | `API_KEY` | _(unset)_ | Protects training and config endpoints. Unset means auth is disabled (dev only) |
 
-Arena requests send the token and the User-Agent `FusionSnake/<version> (FusionStreak; +https://github.com/FusionStreak/FusionSnake)`. Only facts about our own snake are stored.
+Arena requests send the token and the User-Agent `FusionSnake/<version> (FusionStreak; +https://github.com/FusionStreak/FusionSnake)`. Only facts about our own snake are stored. A game the Arena has not finished, or a fetch that fails, is retried with backoff (5 minutes, doubling, capped at 24 hours); after 8 attempts the game is marked `failed` and left alone. A `404` marks it `missing`.
 
 Engines may define their own variables; see each engine's README (e.g. [standard](./crates/fusion-engine-standard/README.md#configuration)).
 

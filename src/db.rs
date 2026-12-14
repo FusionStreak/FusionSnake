@@ -93,6 +93,7 @@ async fn run_migrations(pool: &SqlitePool) {
     migrate_outcomes_player_count(pool).await;
     migrate_outcomes_you_id(pool).await;
     create_arena_tables(pool).await;
+    migrate_arena_games_retry(pool).await;
     create_params_sets_table(pool).await;
 }
 
@@ -256,6 +257,29 @@ async fn create_arena_tables(pool: &SqlitePool) {
             .execute(pool)
             .await
             .unwrap_or_else(|e| panic!("Failed to create {name}: {e}"));
+    }
+}
+
+/// Add the retry bookkeeping to `arena_games`: `attempts` (fetches that left the game pending)
+/// and `next_attempt_at` (Unix seconds; `NULL` means due now). Existing rows keep `0`/`NULL`.
+async fn migrate_arena_games_retry(pool: &SqlitePool) {
+    for (column, sql) in [
+        (
+            "attempts",
+            "ALTER TABLE arena_games ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0",
+        ),
+        (
+            "next_attempt_at",
+            "ALTER TABLE arena_games ADD COLUMN next_attempt_at INTEGER",
+        ),
+    ] {
+        if !has_column(pool, "arena_games", column).await {
+            sqlx::query(sql)
+                .execute(pool)
+                .await
+                .unwrap_or_else(|e| panic!("Failed to add {column} column to arena_games: {e}"));
+            info!("Migrated arena_games table: added '{column}' column");
+        }
     }
 }
 
@@ -826,29 +850,51 @@ pub struct PendingArenaGame {
     pub game_id: String,
     /// Our snake's id in the game, if recorded.
     pub you_id: Option<String>,
+    /// `outcomes.recorded_at`: with `engine` and `game_id`, the paging cursor.
+    pub recorded_at: String,
 }
+
+/// Fetch attempts after which a game that is still pending is marked `failed`.
+pub const ARENA_MAX_ATTEMPTS: i64 = 8;
+/// Wait before the second attempt, in seconds. Doubles after each further attempt.
+const ARENA_RETRY_BASE_SECS: i64 = 5 * 60;
+/// Longest wait between attempts, in seconds.
+const ARENA_RETRY_MAX_SECS: i64 = 24 * 60 * 60;
 
 /// Formats a query failure. Does not log: callers log once, with their own context.
 fn sql_err(what: &str, e: &sqlx::Error) -> String {
     format!("Failed to {what}: {e}")
 }
 
-/// Arena outcomes with no `arena_games` row yet, or one still `pending`, oldest first.
+/// Arena outcomes due a fetch, oldest first: those with no `arena_games` row yet, and those
+/// still `pending` whose `next_attempt_at` is at or before `now` (Unix seconds).
+///
+/// Pages by keyset: pass the last game of the previous page as `after`, so games that stay
+/// pending without a row (skipped, or whose write failed) cannot block the ones behind them.
 pub async fn pending_arena_games(
     pool: &SqlitePool,
+    now: i64,
+    after: Option<&PendingArenaGame>,
     limit: i64,
 ) -> Result<Vec<PendingArenaGame>, String> {
     let rows = sqlx::query(
         r"
-        SELECT o.engine, o.game_id, o.you_id
+        SELECT o.engine, o.game_id, o.you_id, o.recorded_at
         FROM outcomes o
         LEFT JOIN arena_games a ON a.engine = o.engine AND a.game_id = o.game_id
-        WHERE o.source = ?1 AND (a.game_id IS NULL OR a.status = 'pending')
-        ORDER BY o.recorded_at ASC
-        LIMIT ?2
+        WHERE o.source = ?1
+          AND (a.game_id IS NULL OR (a.status = ?2 AND COALESCE(a.next_attempt_at, 0) <= ?3))
+          AND (?4 IS NULL OR (o.recorded_at, o.engine, o.game_id) > (?4, ?5, ?6))
+        ORDER BY o.recorded_at, o.engine, o.game_id
+        LIMIT ?7
         ",
     )
     .bind(GameSource::OfficialArena.as_str())
+    .bind(GameStatus::Pending.as_str())
+    .bind(now)
+    .bind(after.map(|g| g.recorded_at.as_str()))
+    .bind(after.map(|g| g.engine.as_str()))
+    .bind(after.map(|g| g.game_id.as_str()))
     .bind(limit)
     .fetch_all(pool)
     .await
@@ -859,8 +905,46 @@ pub async fn pending_arena_games(
             engine: r.get("engine"),
             game_id: r.get("game_id"),
             you_id: r.get("you_id"),
+            recorded_at: r.get("recorded_at"),
         })
         .collect())
+}
+
+/// Record a fetch that left the game pending (still running, an HTTP error or an unreadable
+/// body). Bumps `attempts` and schedules the next one `5 min * 2^(attempts - 1)` after `now`
+/// (Unix seconds), capped at 24 h. The attempt that reaches [`ARENA_MAX_ATTEMPTS`] marks the
+/// game `failed` instead, and it is never retried. Returns the new status.
+pub async fn record_arena_retry(
+    pool: &SqlitePool,
+    engine: &str,
+    game_id: &str,
+    now: i64,
+) -> Result<GameStatus, String> {
+    let status: String = sqlx::query_scalar(
+        r"
+        INSERT INTO arena_games (engine, game_id, status, fetched_at, attempts, next_attempt_at)
+        VALUES (?1, ?2, CASE WHEN 1 >= ?5 THEN ?7 ELSE ?6 END, ?3, 1, ?4 + ?8)
+        ON CONFLICT (engine, game_id) DO UPDATE SET
+            attempts = arena_games.attempts + 1,
+            status = CASE WHEN arena_games.attempts + 1 >= ?5 THEN ?7 ELSE ?6 END,
+            next_attempt_at = ?4 + MIN(?9, ?8 << MIN(arena_games.attempts, 30)),
+            fetched_at = excluded.fetched_at
+        RETURNING status
+        ",
+    )
+    .bind(engine)
+    .bind(game_id)
+    .bind(format_timestamp(time::OffsetDateTime::now_utc()))
+    .bind(now)
+    .bind(ARENA_MAX_ATTEMPTS)
+    .bind(GameStatus::Pending.as_str())
+    .bind(GameStatus::Failed.as_str())
+    .bind(ARENA_RETRY_BASE_SECS)
+    .bind(ARENA_RETRY_MAX_SECS)
+    .fetch_one(pool)
+    .await
+    .map_err(|e| sql_err("record arena retry", &e))?;
+    GameStatus::from_db(&status).ok_or_else(|| format!("unknown arena game status '{status}'"))
 }
 
 /// Store the facts fetched for one Arena game.
@@ -870,10 +954,6 @@ pub async fn upsert_arena_game(
     game_id: &str,
     facts: &GameFacts,
 ) -> Result<(), String> {
-    let status = match facts.status {
-        GameStatus::Complete => "complete",
-        GameStatus::Pending => "pending",
-    };
     sqlx::query(
         r"
         INSERT INTO arena_games
@@ -894,7 +974,7 @@ pub async fn upsert_arena_game(
     .bind(facts.placement.map(i64::from))
     .bind(facts.death_turn.map(i64::from))
     .bind(facts.death_cause.as_deref())
-    .bind(status)
+    .bind(facts.status.as_str())
     .bind(format_timestamp(time::OffsetDateTime::now_utc()))
     .execute(pool)
     .await
@@ -912,19 +992,20 @@ pub async fn mark_arena_game_missing(
         r"
         INSERT INTO arena_games
             (engine, game_id, created_at_us, placement, death_turn, death_cause, status, fetched_at)
-        VALUES (?1, ?2, NULL, NULL, NULL, NULL, 'missing', ?3)
+        VALUES (?1, ?2, NULL, NULL, NULL, NULL, ?4, ?3)
         ON CONFLICT (engine, game_id) DO UPDATE SET
             created_at_us = NULL,
             placement = NULL,
             death_turn = NULL,
             death_cause = NULL,
-            status = 'missing',
+            status = excluded.status,
             fetched_at = excluded.fetched_at
         ",
     )
     .bind(engine)
     .bind(game_id)
     .bind(format_timestamp(time::OffsetDateTime::now_utc()))
+    .bind(GameStatus::Missing.as_str())
     .execute(pool)
     .await
     .map(|_| ())
@@ -1760,7 +1841,8 @@ pub async fn get_stats_history(
     }
 }
 
-/// How our snakes die in Arena games with complete facts.
+/// How our snakes fare in complete Arena games where we were found in the final frame
+/// (`placement` set). A game is survived when it records neither a death cause nor a death turn.
 pub async fn get_death_stats(
     pool: &SqlitePool,
     filter: &OutcomeFilter<'_>,
@@ -1772,7 +1854,8 @@ pub async fn get_death_stats(
           SELECT ag.death_turn, ag.death_cause
           FROM outcomes o
           JOIN arena_games ag ON ag.engine = o.engine AND ag.game_id = o.game_id
-          WHERE ag.status = 'complete'
+          WHERE ag.status = ?6
+            AND ag.placement IS NOT NULL
             AND (?1 IS NULL OR o.engine = ?1)
             AND (?2 IS NULL OR COALESCE(o.source, 'unknown') = ?2)
             AND (?3 IS NULL OR COALESCE(o.game_type, 'unknown') = ?3)
@@ -1780,7 +1863,8 @@ pub async fn get_death_stats(
             AND (?5 IS NULL OR o.params_hash = ?5))
         SELECT 'games' AS kind, NULL AS cause, NULL AS start, COUNT(*) AS n FROM d
         UNION ALL
-        SELECT 'survived', NULL, NULL, COUNT(*) FROM d WHERE death_turn IS NULL
+        SELECT 'survived', NULL, NULL, COUNT(*) FROM d
+          WHERE death_cause IS NULL AND death_turn IS NULL
         UNION ALL
         SELECT 'cause', death_cause, NULL, COUNT(*) FROM d
           WHERE death_cause IS NOT NULL GROUP BY death_cause
@@ -1794,6 +1878,7 @@ pub async fn get_death_stats(
     .bind(filter.game_type)
     .bind(filter.player_count)
     .bind(filter.params_hash)
+    .bind(GameStatus::Complete.as_str())
     .fetch_all(pool)
     .await
     .map_err(|e| sql_err("query death stats", &e))?;
@@ -2469,8 +2554,20 @@ mod tests {
         }
     }
 
+    /// "Now" for retry tests, in Unix seconds.
+    const NOW: i64 = 1_800_000_000;
+
+    async fn pending_ids_at(pool: &SqlitePool, now: i64) -> Vec<String> {
+        pending_arena_games(pool, now, None, 100)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|g| g.game_id)
+            .collect()
+    }
+
     async fn pending_ids(pool: &SqlitePool) -> Vec<String> {
-        pending_arena_games(pool, 100)
+        pending_arena_games(pool, NOW, None, 100)
             .await
             .unwrap()
             .into_iter()
@@ -2494,7 +2591,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let pending = pending_arena_games(&pool, 100).await.unwrap();
+        let pending = pending_arena_games(&pool, NOW, None, 100).await.unwrap();
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].game_id, "g1");
         assert_eq!(pending[0].engine, "standard");
@@ -2511,6 +2608,101 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(pending_ids(&pool).await, ["g1"]);
+    }
+
+    #[actix_web::test]
+    async fn retried_games_wait_for_their_backoff() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        seed_outcome(&pool, "g1", GameSource::OfficialArena, Some("me")).await;
+        let status = record_arena_retry(&pool, "standard", "g1", NOW)
+            .await
+            .unwrap();
+        assert_eq!(status, crate::arena::parse::GameStatus::Pending);
+        assert_eq!(pending_ids_at(&pool, NOW + 299).await, Vec::<String>::new());
+        assert_eq!(pending_ids_at(&pool, NOW + 300).await, ["g1"]);
+
+        // The wait doubles with each attempt.
+        record_arena_retry(&pool, "standard", "g1", NOW + 300)
+            .await
+            .unwrap();
+        let row: (i64, i64) = sqlx::query_as(
+            "SELECT attempts, next_attempt_at FROM arena_games WHERE game_id = 'g1'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(row, (2, NOW + 300 + 600));
+    }
+
+    #[actix_web::test]
+    async fn retries_stop_at_the_attempt_cap() {
+        use crate::arena::parse::GameStatus;
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        seed_outcome(&pool, "g1", GameSource::OfficialArena, Some("me")).await;
+        // A row from before the retry columns existed: pending, no attempts, due now.
+        upsert_arena_game(&pool, "standard", "g1", &facts(GameStatus::Pending, None))
+            .await
+            .unwrap();
+        for attempt in 1..ARENA_MAX_ATTEMPTS {
+            let status = record_arena_retry(&pool, "standard", "g1", NOW)
+                .await
+                .unwrap();
+            assert_eq!(status, GameStatus::Pending, "attempt {attempt}");
+        }
+        let status = record_arena_retry(&pool, "standard", "g1", NOW)
+            .await
+            .unwrap();
+        assert_eq!(status, GameStatus::Failed);
+        assert_eq!(pending_ids_at(&pool, i64::MAX).await, Vec::<String>::new());
+    }
+
+    #[actix_web::test]
+    async fn backed_off_games_do_not_block_newer_ones() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        for i in 0..150 {
+            let id = format!("stuck{i:03}");
+            seed_outcome(&pool, &id, GameSource::OfficialArena, Some("me")).await;
+            record_arena_retry(&pool, "standard", &id, NOW)
+                .await
+                .unwrap();
+        }
+        seed_outcome(&pool, "new", GameSource::OfficialArena, Some("me")).await;
+        assert_eq!(pending_ids_at(&pool, NOW).await, ["new"]);
+    }
+
+    #[actix_web::test]
+    async fn pending_games_page_by_keyset() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        for i in 0..5 {
+            seed_outcome(&pool, &format!("g{i}"), GameSource::OfficialArena, None).await;
+        }
+        // Nothing is written for these games, as when the worker skips them.
+        let mut seen = Vec::new();
+        let mut after: Option<PendingArenaGame> = None;
+        loop {
+            let page = pending_arena_games(&pool, NOW, after.as_ref(), 2)
+                .await
+                .unwrap();
+            let Some(last) = page.last().cloned() else {
+                break;
+            };
+            seen.extend(page.into_iter().map(|g| g.game_id));
+            after = Some(last);
+        }
+        assert_eq!(seen, ["g0", "g1", "g2", "g3", "g4"]);
+    }
+
+    #[actix_web::test]
+    async fn arena_retry_migration_is_idempotent() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        run_migrations(&pool).await;
+        assert!(has_column(&pool, "arena_games", "attempts").await);
+        assert!(has_column(&pool, "arena_games", "next_attempt_at").await);
     }
 
     #[actix_web::test]
@@ -2785,18 +2977,40 @@ mod tests {
         .await
         .unwrap();
         seed_outcome(&pool, "g6", GameSource::OfficialArena, None).await;
+        // A complete game where we were not found in the final frame is not counted either.
+        seed_outcome(&pool, "g7", GameSource::OfficialArena, None).await;
+        upsert_arena_game(&pool, "standard", "g7", &arena_facts(7, None, None, None))
+            .await
+            .unwrap();
+        // A death with a cause but no turn is a death, not a survival.
+        seed_outcome(&pool, "g8", GameSource::OfficialArena, None).await;
+        upsert_arena_game(
+            &pool,
+            "standard",
+            "g8",
+            &arena_facts(8, Some(2), None, Some("wall-collision")),
+        )
+        .await
+        .unwrap();
 
         let d = get_death_stats(&pool, &OutcomeFilter::default())
             .await
             .unwrap();
-        assert_eq!(d.games, 4);
+        assert_eq!(d.games, 5);
         assert_eq!(d.survived, 1);
         let causes: Vec<(&str, i64)> = d
             .causes
             .iter()
             .map(|c| (c.cause.as_str(), c.count))
             .collect();
-        assert_eq!(causes, [("self-collision", 2), ("head-collision", 1)]);
+        assert_eq!(
+            causes,
+            [
+                ("self-collision", 2),
+                ("head-collision", 1),
+                ("wall-collision", 1)
+            ]
+        );
         let buckets: Vec<(i64, i64)> = d.turn_buckets.iter().map(|b| (b.start, b.count)).collect();
         assert_eq!(buckets, [(25, 2), (350, 1)]);
 
