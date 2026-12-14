@@ -6,9 +6,12 @@
   import type {
     ActiveGameRecord,
     ActiveGamesResponse,
+    DeathStats,
     PaginatedStatsHistory,
     ParamsComparisonResponse,
     ParamsComparisonRow,
+    RatingSeries,
+    RatingSeriesResponse,
     StatsHistoryRecord,
     StatusResponse,
   } from '$lib/types'
@@ -16,6 +19,8 @@
   import ActiveGames from '../components/ActiveGames.svelte'
   import ParamsComparison from '../components/ParamsComparison.svelte'
   import WinRateChart from '../components/WinRateChart.svelte'
+  import RatingChart from '../components/RatingChart.svelte'
+  import DeathsPanel from '../components/DeathsPanel.svelte'
   import RecentGames from '../components/RecentGames.svelte'
 
   let { engine, status }: { engine: string; status: StatusResponse | null } = $props()
@@ -24,6 +29,8 @@
   let games = $state<ActiveGameRecord[]>([])
   let rows = $state<ParamsComparisonRow[]>([])
   let history = $state<StatsHistoryRecord[]>([])
+  let rating = $state<RatingSeries[]>([])
+  let deaths = $state<DeathStats | null>(null)
   let error = $state<string | null>(null)
   let gamesError = $state<string | null>(null)
 
@@ -64,13 +71,17 @@
     let live = true
     const stop = poll(async () => {
       try {
-        const [cmp, hist] = await Promise.all([
+        const [cmp, hist, rate, dth] = await Promise.all([
           apiGet<ParamsComparisonResponse>(`/stats/params${buildQuery(e, f)}`),
           apiGet<PaginatedStatsHistory>(`/stats/history${buildQuery(e, { ...f, mergeVersions: false }, { limit: '1000' })}`),
+          apiGet<RatingSeriesResponse>(`/stats/rating${buildQuery(e, { ...f, mergeVersions: false })}`),
+          apiGet<DeathStats>(`/stats/deaths${buildQuery(e, { ...f, mergeVersions: false })}`),
         ])
         if (!live) return
         rows = cmp.data
         history = hist.data
+        rating = rate.series
+        deaths = dth
         error = null
       } catch (err) {
         if (!live) return
@@ -101,5 +112,7 @@
     mergeVersions={filters.mergeVersions}
   />
   <WinRateChart {history} />
+  <RatingChart series={rating} />
+  <DeathsPanel {deaths} />
   <RecentGames {history} />
 </div>
