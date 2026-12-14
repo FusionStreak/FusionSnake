@@ -20,6 +20,7 @@ use std::env;
 use std::path::Path;
 use std::str::FromStr;
 
+use crate::arena::parse::{GameFacts, GameStatus, Leaderboard, Ratings};
 use crate::responses;
 use fusion_models::{GameSource, GameType};
 
@@ -812,6 +813,232 @@ pub async fn insert_outcome(
     {
         error!("Failed to insert outcome: {e}");
     }
+}
+
+// ---------------------------------------------------------------------------
+// Arena enrichment
+// ---------------------------------------------------------------------------
+
+/// An Arena game that still needs facts fetched.
+// Used by the Arena worker in a later task.
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingArenaGame {
+    pub engine: String,
+    pub game_id: String,
+    /// Our snake's id in the game, if recorded.
+    pub you_id: Option<String>,
+}
+
+// Used by the Arena worker in a later task.
+#[allow(dead_code)]
+fn sql_err(what: &str, e: &sqlx::Error) -> String {
+    error!("Failed to {what}: {e}");
+    format!("Failed to {what}: {e}")
+}
+
+/// Arena outcomes with no `arena_games` row yet, or one still `pending`, oldest first.
+// Used by the Arena worker in a later task.
+#[allow(dead_code)]
+pub async fn pending_arena_games(
+    pool: &SqlitePool,
+    limit: i64,
+) -> Result<Vec<PendingArenaGame>, String> {
+    let rows = sqlx::query(
+        r"
+        SELECT o.engine, o.game_id, o.you_id
+        FROM outcomes o
+        LEFT JOIN arena_games a ON a.engine = o.engine AND a.game_id = o.game_id
+        WHERE o.source = ?1 AND (a.game_id IS NULL OR a.status = 'pending')
+        ORDER BY o.recorded_at ASC
+        LIMIT ?2
+        ",
+    )
+    .bind(GameSource::OfficialArena.as_str())
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+    .map_err(|e| sql_err("query pending arena games", &e))?;
+    Ok(rows
+        .iter()
+        .map(|r| PendingArenaGame {
+            engine: r.get("engine"),
+            game_id: r.get("game_id"),
+            you_id: r.get("you_id"),
+        })
+        .collect())
+}
+
+/// Store the facts fetched for one Arena game.
+// Used by the Arena worker in a later task.
+#[allow(dead_code)]
+pub async fn upsert_arena_game(
+    pool: &SqlitePool,
+    engine: &str,
+    game_id: &str,
+    facts: &GameFacts,
+) -> Result<(), String> {
+    let status = match facts.status {
+        GameStatus::Complete => "complete",
+        GameStatus::Pending => "pending",
+    };
+    sqlx::query(
+        r"
+        INSERT INTO arena_games
+            (engine, game_id, created_at_us, placement, death_turn, death_cause, status, fetched_at)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+        ON CONFLICT (engine, game_id) DO UPDATE SET
+            created_at_us = excluded.created_at_us,
+            placement = excluded.placement,
+            death_turn = excluded.death_turn,
+            death_cause = excluded.death_cause,
+            status = excluded.status,
+            fetched_at = excluded.fetched_at
+        ",
+    )
+    .bind(engine)
+    .bind(game_id)
+    .bind(facts.created_at_us)
+    .bind(facts.placement.map(i64::from))
+    .bind(facts.death_turn.map(i64::from))
+    .bind(facts.death_cause.as_deref())
+    .bind(status)
+    .bind(format_timestamp(time::OffsetDateTime::now_utc()))
+    .execute(pool)
+    .await
+    .map(|_| ())
+    .map_err(|e| sql_err("upsert arena game", &e))
+}
+
+/// Record that the Arena has no such game, so it is not retried.
+// Used by the Arena worker in a later task.
+#[allow(dead_code)]
+pub async fn mark_arena_game_missing(
+    pool: &SqlitePool,
+    engine: &str,
+    game_id: &str,
+) -> Result<(), String> {
+    sqlx::query(
+        r"
+        INSERT INTO arena_games
+            (engine, game_id, created_at_us, placement, death_turn, death_cause, status, fetched_at)
+        VALUES (?1, ?2, NULL, NULL, NULL, NULL, 'missing', ?3)
+        ON CONFLICT (engine, game_id) DO UPDATE SET
+            created_at_us = NULL,
+            placement = NULL,
+            death_turn = NULL,
+            death_cause = NULL,
+            status = 'missing',
+            fetched_at = excluded.fetched_at
+        ",
+    )
+    .bind(engine)
+    .bind(game_id)
+    .bind(format_timestamp(time::OffsetDateTime::now_utc()))
+    .execute(pool)
+    .await
+    .map(|_| ())
+    .map_err(|e| sql_err("mark arena game missing", &e))
+}
+
+/// Store a snake's rating history. Returns the number of rows written.
+// Used by the Arena worker in a later task.
+#[allow(dead_code)]
+pub async fn upsert_ratings(
+    pool: &SqlitePool,
+    engine: &str,
+    ratings: &Ratings,
+) -> Result<u64, String> {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| sql_err("begin ratings transaction", &e))?;
+    let mut written = 0;
+    for p in &ratings.points {
+        written += sqlx::query(
+            r"
+            INSERT INTO arena_ratings
+                (engine, leaderboard_id, season_id, created_at_us, display_score, smoothed_score)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            ON CONFLICT (engine, leaderboard_id, created_at_us) DO UPDATE SET
+                season_id = excluded.season_id,
+                display_score = excluded.display_score,
+                smoothed_score = excluded.smoothed_score
+            ",
+        )
+        .bind(engine)
+        .bind(&ratings.leaderboard_id)
+        .bind(&ratings.season_id)
+        .bind(p.created_at_us)
+        .bind(p.display_score)
+        .bind(p.smoothed_score)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| sql_err("upsert arena rating", &e))?
+        .rows_affected();
+    }
+    tx.commit()
+        .await
+        .map_err(|e| sql_err("commit ratings transaction", &e))?;
+    Ok(written)
+}
+
+/// Store leaderboard metadata.
+// Used by the Arena worker in a later task.
+#[allow(dead_code)]
+pub async fn upsert_leaderboards(pool: &SqlitePool, lbs: &[Leaderboard]) -> Result<(), String> {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| sql_err("begin leaderboards transaction", &e))?;
+    for lb in lbs {
+        sqlx::query(
+            r"
+            INSERT INTO arena_leaderboards (leaderboard_id, name, game_type, match_size)
+            VALUES (?1, ?2, ?3, ?4)
+            ON CONFLICT (leaderboard_id) DO UPDATE SET
+                name = excluded.name,
+                game_type = excluded.game_type,
+                match_size = excluded.match_size
+            ",
+        )
+        .bind(&lb.id)
+        .bind(&lb.name)
+        .bind(lb.game_type.as_str())
+        .bind(i64::from(lb.match_size))
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| sql_err("upsert arena leaderboard", &e))?;
+    }
+    tx.commit()
+        .await
+        .map_err(|e| sql_err("commit leaderboards transaction", &e))
+}
+
+/// Override `placement` from the leaderboard entry. Only existing `arena_games` rows change.
+// Used by the Arena worker in a later task.
+#[allow(dead_code)]
+pub async fn set_arena_placements(
+    pool: &SqlitePool,
+    engine: &str,
+    placements: &[(String, u32)],
+) -> Result<(), String> {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| sql_err("begin placements transaction", &e))?;
+    for (game_id, placement) in placements {
+        sqlx::query("UPDATE arena_games SET placement = ?3 WHERE engine = ?1 AND game_id = ?2")
+            .bind(engine)
+            .bind(game_id)
+            .bind(i64::from(*placement))
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| sql_err("set arena placement", &e))?;
+    }
+    tx.commit()
+        .await
+        .map_err(|e| sql_err("commit placements transaction", &e))
 }
 
 // ---------------------------------------------------------------------------
@@ -2027,5 +2254,182 @@ mod tests {
         assert_eq!(h.count, 1);
         assert_eq!(h.data[0].cumulative_games, 1);
         assert_eq!(h.data[0].params_hash.as_deref(), Some("000000000000000a"));
+    }
+
+    async fn seed_outcome(
+        pool: &SqlitePool,
+        game_id: &str,
+        source: GameSource,
+        you_id: Option<&str>,
+    ) {
+        let mut o = OutcomeRecord::new(true, false, 10, 1, source, GameType::Standard, 3);
+        o.you_id = you_id.map(str::to_owned);
+        insert_outcome(pool, "standard", game_id, o).await;
+    }
+
+    fn facts(
+        status: crate::arena::parse::GameStatus,
+        placement: Option<u32>,
+    ) -> crate::arena::parse::GameFacts {
+        crate::arena::parse::GameFacts {
+            status,
+            created_at_us: Some(1_700_000_000_000_000),
+            placement,
+            death_turn: Some(40),
+            death_cause: Some("collision".into()),
+        }
+    }
+
+    async fn pending_ids(pool: &SqlitePool) -> Vec<String> {
+        pending_arena_games(pool, 100)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|g| g.game_id)
+            .collect()
+    }
+
+    #[actix_web::test]
+    async fn pending_games_are_unenriched_arena_outcomes() {
+        use crate::arena::parse::GameStatus;
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        seed_outcome(&pool, "g1", GameSource::OfficialArena, Some("me")).await;
+        seed_outcome(&pool, "g2", GameSource::OfficialArena, None).await;
+        seed_outcome(&pool, "g3", GameSource::Custom, None).await;
+        upsert_arena_game(
+            &pool,
+            "standard",
+            "g2",
+            &facts(GameStatus::Complete, Some(1)),
+        )
+        .await
+        .unwrap();
+        let pending = pending_arena_games(&pool, 100).await.unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].game_id, "g1");
+        assert_eq!(pending[0].engine, "standard");
+        assert_eq!(pending[0].you_id.as_deref(), Some("me"));
+    }
+
+    #[actix_web::test]
+    async fn pending_games_include_pending_status() {
+        use crate::arena::parse::GameStatus;
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        seed_outcome(&pool, "g1", GameSource::OfficialArena, None).await;
+        upsert_arena_game(&pool, "standard", "g1", &facts(GameStatus::Pending, None))
+            .await
+            .unwrap();
+        assert_eq!(pending_ids(&pool).await, ["g1"]);
+    }
+
+    #[actix_web::test]
+    async fn missing_games_are_not_pending() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        seed_outcome(&pool, "g1", GameSource::OfficialArena, None).await;
+        mark_arena_game_missing(&pool, "standard", "g1")
+            .await
+            .unwrap();
+        assert_eq!(pending_ids(&pool).await.len(), 0);
+        let row: (String, Option<i64>, Option<i64>) = sqlx::query_as(
+            "SELECT status, created_at_us, placement FROM arena_games WHERE game_id = 'g1'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(row, ("missing".to_string(), None, None));
+    }
+
+    #[actix_web::test]
+    async fn upsert_ratings_is_idempotent() {
+        use crate::arena::parse::{RatingPoint, Ratings};
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        let ratings = Ratings {
+            leaderboard_id: "lb".into(),
+            season_id: "s1".into(),
+            points: (1..=3)
+                .map(|i| RatingPoint {
+                    created_at_us: i,
+                    display_score: 1000.0 + f64::from(i32::try_from(i).unwrap()),
+                    smoothed_score: 900.0,
+                })
+                .collect(),
+        };
+        assert_eq!(
+            upsert_ratings(&pool, "standard", &ratings).await.unwrap(),
+            3
+        );
+        assert_eq!(
+            upsert_ratings(&pool, "standard", &ratings).await.unwrap(),
+            3
+        );
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM arena_ratings")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(n, 3);
+    }
+
+    #[actix_web::test]
+    async fn upsert_leaderboards_stores_game_type() {
+        use crate::arena::parse::Leaderboard;
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        let lb = Leaderboard {
+            id: "lb".into(),
+            name: "Standard".into(),
+            game_type: GameType::Standard,
+            match_size: 4,
+        };
+        upsert_leaderboards(&pool, std::slice::from_ref(&lb))
+            .await
+            .unwrap();
+        upsert_leaderboards(&pool, &[lb]).await.unwrap();
+        let row: (String, String, i64) = sqlx::query_as(
+            "SELECT name, game_type, match_size FROM arena_leaderboards WHERE leaderboard_id = 'lb'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            row,
+            ("Standard".into(), GameType::Standard.as_str().into(), 4)
+        );
+    }
+
+    #[actix_web::test]
+    async fn entry_placement_overrides_derived() {
+        use crate::arena::parse::GameStatus;
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        upsert_arena_game(
+            &pool,
+            "standard",
+            "g1",
+            &facts(GameStatus::Complete, Some(3)),
+        )
+        .await
+        .unwrap();
+        set_arena_placements(
+            &pool,
+            "standard",
+            &[("g1".into(), 2), ("unknown".into(), 1)],
+        )
+        .await
+        .unwrap();
+        let p: Option<i64> =
+            sqlx::query_scalar("SELECT placement FROM arena_games WHERE game_id = 'g1'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(p, Some(2));
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM arena_games")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(n, 1);
     }
 }
