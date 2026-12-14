@@ -2,7 +2,7 @@
 
 export type GameSource = 'official' | 'official_arena' | 'custom' | 'unknown'
 // Serialized by serde `rename_all = "snake_case"`, so BattleRoyal is `battle_royal`.
-export type GameType = 'duel' | 'standard' | 'battle_royal' | 'constrictor' | 'unknown'
+export type GameType = 'standard' | 'solo' | 'battle_royal' | 'constrictor' | 'unknown'
 
 export interface EngineStatus {
   name: string
@@ -23,6 +23,7 @@ export interface ActiveGameRecord {
   game_id: string
   source: GameSource
   game_type: GameType
+  player_count: number
   last_turn: number
   started_at: string
   params_hash: string | null
@@ -62,6 +63,7 @@ export interface StatsHistoryRecord {
   total_food_eaten: number
   source: GameSource
   game_type: GameType
+  player_count: number | null
   max_length_reached: number
   recorded_at: string
   params_hash: string | null

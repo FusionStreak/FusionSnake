@@ -16,14 +16,22 @@
   const gameTypes = [
     ['all', 'All game types'],
     ['standard', 'Standard'],
-    ['duel', 'Duel'],
+    ['solo', 'Solo'],
     ['battle_royal', 'Battle royal'],
     ['constrictor', 'Constrictor'],
     ['unknown', 'Unknown'],
   ] as const
+  const playerCounts = [
+    ['all', 'All player counts'],
+    ['1', '1 player'],
+    ['2', 'Duel (2 players)'],
+    ['3', '3 players'],
+    ['4', '4 players'],
+  ] as const
 
   const sourceLabel = $derived(sources.find(([v]) => v === filters.source)?.[1])
   const typeLabel = $derived(gameTypes.find(([v]) => v === filters.gameType)?.[1])
+  const playersLabel = $derived(playerCounts.find(([v]) => v === filters.players)?.[1])
 </script>
 
 <div class="flex flex-wrap items-center gap-4">
@@ -39,6 +47,14 @@
     <Select.Trigger class="w-44" aria-label="Game type">{typeLabel}</Select.Trigger>
     <Select.Content>
       {#each gameTypes as [value, label] (value)}
+        <Select.Item {value} {label}>{label}</Select.Item>
+      {/each}
+    </Select.Content>
+  </Select.Root>
+  <Select.Root type="single" bind:value={filters.players}>
+    <Select.Trigger class="w-44" aria-label="Players">{playersLabel}</Select.Trigger>
+    <Select.Content>
+      {#each playerCounts as [value, label] (value)}
         <Select.Item {value} {label}>{label}</Select.Item>
       {/each}
     </Select.Content>

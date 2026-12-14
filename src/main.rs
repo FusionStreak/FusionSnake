@@ -254,6 +254,8 @@ struct HistoryQuery {
     source: Option<GameSource>,
     /// Filter by game type.
     game_type: Option<GameType>,
+    /// Filter by the number of snakes at the start of the game (2 for Duels).
+    players: Option<u32>,
     /// Maximum number of records (default: 100, max: 1000).
     limit: Option<i64>,
 }
@@ -278,6 +280,7 @@ async fn handle_stats_history(
         engine: query.engine.as_deref(),
         source: query.source.map(GameSource::as_str),
         game_type: query.game_type.map(GameType::as_str),
+        player_count: query.players,
     };
     match db::get_stats_history(&pool, &filter, limit).await {
         Ok(data) => HttpResponse::Ok().json(data),
@@ -295,6 +298,8 @@ struct ParamsQuery {
     source: Option<GameSource>,
     /// Filter by game type.
     game_type: Option<GameType>,
+    /// Filter by the number of snakes at the start of the game (2 for Duels).
+    players: Option<u32>,
     /// Ignore the engine version when grouping (default: false).
     merge_versions: Option<bool>,
 }
@@ -318,6 +323,7 @@ async fn handle_params_comparison(
         engine: query.engine.as_deref(),
         source: query.source.map(GameSource::as_str),
         game_type: query.game_type.map(GameType::as_str),
+        player_count: query.players,
     };
     match db::get_params_comparison(&pool, &filter, query.merge_versions.unwrap_or(false)).await {
         Ok(data) => HttpResponse::Ok().json(data),

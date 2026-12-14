@@ -25,8 +25,10 @@ pub struct ActiveGame {
     pub max_length_reached: u32,
     /// Where the game request originated from.
     pub source: GameSource,
-    /// The game mode inferred from ruleset and board size.
+    /// The game mode, from the ruleset.
     pub game_type: GameType,
+    /// Number of snakes on the board at the start (2 for a Duel).
+    pub player_count: u32,
     /// Hash of the engine params in effect when the game started.
     pub params_hash: Option<u64>,
 }
@@ -92,6 +94,7 @@ mod tests {
             max_length_reached: 3,
             source: GameSource::Custom,
             game_type: GameType::Standard,
+            player_count: 2,
             params_hash: Some(1),
         }
     }

@@ -20,7 +20,7 @@
 
   let { engine, status }: { engine: string; status: StatusResponse | null } = $props()
 
-  let filters = $state<Filters>({ source: 'official_arena', gameType: 'all', mergeVersions: false })
+  let filters = $state<Filters>({ source: 'official_arena', gameType: 'all', players: 'all', mergeVersions: false })
   let games = $state<ActiveGameRecord[]>([])
   let rows = $state<ParamsComparisonRow[]>([])
   let history = $state<StatsHistoryRecord[]>([])

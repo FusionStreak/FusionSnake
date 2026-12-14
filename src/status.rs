@@ -66,6 +66,7 @@ pub fn snapshot_active_games(games: &ActiveGames, engine: Option<&str>) -> Activ
             game_id,
             source: game.source,
             game_type: game.game_type,
+            player_count: game.player_count,
             last_turn: game.last_turn,
             started_at: db::format_timestamp(game.started_at),
             params_hash: game.params_hash.map(db::format_params_hash),
@@ -140,6 +141,7 @@ mod tests {
             max_length_reached: 3,
             source: GameSource::Custom,
             game_type: GameType::Standard,
+            player_count: 2,
             params_hash: hash,
         }
     }
