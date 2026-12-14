@@ -58,7 +58,8 @@ impl ArenaClient {
     /// [`ArenaError::NotFound`] on `404`, otherwise [`ArenaError::Http`] for any failure.
     pub async fn get_json(&self, path_and_query: &str) -> Result<serde_json::Value, ArenaError> {
         let url = format!("{}{path_and_query}", self.base_url);
-        for attempt in 1..=MAX_ATTEMPTS {
+        let mut attempt = 1;
+        loop {
             let res = self
                 .http
                 .get(&url)
@@ -67,13 +68,19 @@ impl ArenaClient {
                 .map_err(|e| ArenaError::Http(format!("GET {path_and_query}: {e}")))?;
             match res.status() {
                 StatusCode::NOT_FOUND => return Err(ArenaError::NotFound),
-                StatusCode::TOO_MANY_REQUESTS if attempt < MAX_ATTEMPTS => {
+                StatusCode::TOO_MANY_REQUESTS if attempt >= MAX_ATTEMPTS => {
+                    return Err(ArenaError::Http(format!(
+                        "GET {path_and_query}: still rate limited after {MAX_ATTEMPTS} attempts"
+                    )));
+                }
+                StatusCode::TOO_MANY_REQUESTS => {
                     let wait = retry_after(res.headers()).unwrap_or(DEFAULT_RETRY_AFTER);
                     log::warn!(
                         "Arena rate limited GET {path_and_query}; retrying in {}s",
                         wait.as_secs()
                     );
                     tokio::time::sleep(wait).await;
+                    attempt += 1;
                 }
                 s if s.is_success() => {
                     return res.json().await.map_err(|e| {
@@ -83,9 +90,6 @@ impl ArenaClient {
                 s => return Err(ArenaError::Http(format!("GET {path_and_query}: {s}"))),
             }
         }
-        Err(ArenaError::Http(format!(
-            "GET {path_and_query}: still rate limited after {MAX_ATTEMPTS} attempts"
-        )))
     }
 }
 
@@ -209,5 +213,29 @@ mod tests {
         let body = client.get_json("/limited").await.unwrap();
         assert_eq!(body["ok"], true);
         assert_eq!(hits.load(Ordering::SeqCst), 2);
+    }
+
+    #[actix_web::test]
+    async fn gives_up_after_max_429s() {
+        let hits = Arc::new(AtomicUsize::new(0));
+        let counter = hits.clone();
+        let base = serve(move |cfg| {
+            let counter = counter.clone();
+            cfg.route(
+                "/limited",
+                web::get().to(move || {
+                    counter.fetch_add(1, Ordering::SeqCst);
+                    async {
+                        HttpResponse::TooManyRequests()
+                            .insert_header(("Retry-After", "0"))
+                            .finish()
+                    }
+                }),
+            );
+        });
+        let client = ArenaClient::new(&base, "tok").unwrap();
+        let err = client.get_json("/limited").await.unwrap_err();
+        assert!(matches!(err, ArenaError::Http(m) if m.contains("still rate limited")));
+        assert_eq!(hits.load(Ordering::SeqCst), 3);
     }
 }
