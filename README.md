@@ -129,7 +129,7 @@ Server-wide routes:
 | --- | --- | --- |
 | `GET /stats`, `/stats/history` | — | Aggregate and per-game statistics. History accepts `source`, `game_type` and `players` filters and returns `params_hash`, `engine_version` and `player_count` per game. A Duel is `game_type=standard&players=2`. Arena games also carry `placement`, `death_turn`, `death_cause`, `rating_after` and `rating_delta` (null until fetched) |
 | `GET /stats/params` | — | Results per params set (`engine`, `source`, `game_type`, `players`, `merge_versions` filters). Rows add `avg_placement` and `avg_rating_delta` |
-| `GET /stats/deaths` | — | Death causes for lost games (`engine`, `source`, `game_type`, `players`, `params_hash` filters) |
+| `GET /stats/deaths` | — | How our snake fared in complete Arena games it was matched in: games, survived count, death causes and a death-turn histogram (`engine`, `source`, `game_type`, `players`, `params_hash` filters) |
 | `GET /stats/rating` | — | Arena rating over time, one series per engine and leaderboard (`engine`, `source`, `game_type`, `players` filters) |
 | `GET /status` | — | Server version, uptime and whether auth is enabled |
 | `GET /status/active-games` | — | Games in progress (optional `?engine=`) |

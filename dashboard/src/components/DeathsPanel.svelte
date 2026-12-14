@@ -11,7 +11,7 @@
     return { maxCause, maxBucket }
   })
 
-  const label = (cause: string) => cause.replaceAll('_', ' ')
+  const label = (cause: string) => cause.replaceAll(/[-_]/g, ' ')
 </script>
 
 <Card.Root>
