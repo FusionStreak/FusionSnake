@@ -61,40 +61,45 @@ impl From<Option<String>> for GameSource {
     }
 }
 
-/// The game mode being played, inferred from the ruleset and board shape.
+/// The game mode being played, taken from the game's `ruleset.name`.
+///
+/// The player count is not part of the mode: a Duel (1v1) is a
+/// [`GameType::Standard`] game with two snakes. Board size is not part of it
+/// either, since any mode can be played on 7x7, 11x11 or 19x19 boards.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum GameType {
-    Duel,
+    /// Ruleset `standard`, including two-player Duels.
     Standard,
+    /// Ruleset `solo`: a single snake.
+    Solo,
+    /// Ruleset `royale`.
     BattleRoyal,
+    /// Ruleset `constrictor`.
     Constrictor,
+    /// Any other ruleset name.
     Unknown,
 }
 
 impl GameType {
+    /// Classify a game by its `ruleset.name`.
     #[must_use]
-    pub fn from_game_state(game: &Game, board: &Board) -> Self {
-        let ruleset_name = game.ruleset.name.trim().to_ascii_lowercase();
-        match ruleset_name.as_str() {
-            "duel" => Self::Duel,
+    pub fn from_game(game: &Game) -> Self {
+        match game.ruleset.name.trim().to_ascii_lowercase().as_str() {
+            "standard" => Self::Standard,
+            "solo" => Self::Solo,
             "royale" => Self::BattleRoyal,
             "constrictor" => Self::Constrictor,
-            _ => {
-                if board.width == 11 && board.height == 11 {
-                    Self::Standard
-                } else {
-                    Self::Unknown
-                }
-            }
+            _ => Self::Unknown,
         }
     }
 
+    /// The string stored in `SQLite`.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Duel => "duel",
             Self::Standard => "standard",
+            Self::Solo => "solo",
             Self::BattleRoyal => "battle_royal",
             Self::Constrictor => "constrictor",
             Self::Unknown => "unknown",
@@ -111,8 +116,8 @@ impl fmt::Display for GameType {
 impl From<Option<String>> for GameType {
     fn from(val: Option<String>) -> Self {
         match val.as_deref() {
-            Some("duel") => Self::Duel,
             Some("standard") => Self::Standard,
+            Some("solo") => Self::Solo,
             Some("battle_royal" | "battle_royale") => Self::BattleRoyal,
             Some("constrictor") => Self::Constrictor,
             _ => Self::Unknown,
@@ -501,4 +506,62 @@ pub struct GameState {
     pub turn: i32,
     pub board: Board,
     pub you: Battlesnake,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Game, GameType};
+
+    fn game(ruleset: &str) -> Game {
+        serde_json::from_value(serde_json::json!({
+            "id": "g",
+            "ruleset": {
+                "name": ruleset,
+                "version": "v1.2.3",
+                "settings": {
+                    "foodSpawnChance": 15,
+                    "minimumFood": 1,
+                    "hazardDamagePerTurn": 14,
+                    "royale": { "shrinkEveryNTurns": 25 },
+                    "squad": {
+                        "allowBodyCollisions": false,
+                        "sharedElimination": false,
+                        "sharedHealth": false,
+                        "sharedLength": false
+                    }
+                }
+            },
+            "timeout": 500,
+            "map": "standard",
+            "source": "league"
+        }))
+        .expect("valid game")
+    }
+
+    #[test]
+    fn game_type_comes_from_ruleset_name() {
+        assert_eq!(GameType::from_game(&game("standard")), GameType::Standard);
+        assert_eq!(GameType::from_game(&game(" Standard ")), GameType::Standard);
+        assert_eq!(GameType::from_game(&game("solo")), GameType::Solo);
+        assert_eq!(GameType::from_game(&game("royale")), GameType::BattleRoyal);
+        assert_eq!(
+            GameType::from_game(&game("constrictor")),
+            GameType::Constrictor
+        );
+        assert_eq!(GameType::from_game(&game("duel")), GameType::Unknown);
+        assert_eq!(GameType::from_game(&game("wrapped")), GameType::Unknown);
+    }
+
+    #[test]
+    fn game_type_round_trips_through_storage_string() {
+        for t in [
+            GameType::Standard,
+            GameType::Solo,
+            GameType::BattleRoyal,
+            GameType::Constrictor,
+            GameType::Unknown,
+        ] {
+            assert_eq!(GameType::from(Some(t.as_str().to_owned())), t);
+        }
+    }
 }

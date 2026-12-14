@@ -126,8 +126,8 @@ Server-wide routes:
 
 | Route | Auth | Description |
 | --- | --- | --- |
-| `GET /stats`, `/stats/history` | — | Aggregate and per-game statistics. History accepts `source` and `game_type` filters and returns `params_hash` and `engine_version` per game |
-| `GET /stats/params` | — | Results per params set (`engine`, `source`, `game_type`, `merge_versions` filters) |
+| `GET /stats`, `/stats/history` | — | Aggregate and per-game statistics. History accepts `source`, `game_type` and `players` filters and returns `params_hash`, `engine_version` and `player_count` per game. A Duel is `game_type=standard&players=2` |
+| `GET /stats/params` | — | Results per params set (`engine`, `source`, `game_type`, `players`, `merge_versions` filters) |
 | `GET /status` | — | Server version, uptime and whether auth is enabled |
 | `GET /status/active-games` | — | Games in progress (optional `?engine=`) |
 | `GET /dashboard/` | — | Web dashboard |

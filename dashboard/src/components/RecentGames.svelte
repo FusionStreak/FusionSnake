@@ -24,6 +24,7 @@
           <Table.Row>
             <Table.Head>Result</Table.Head>
             <Table.Head>Game type</Table.Head>
+            <Table.Head class="text-right">Players</Table.Head>
             <Table.Head class="text-right">Turns</Table.Head>
             <Table.Head>Params</Table.Head>
             <Table.Head>Played</Table.Head>
@@ -36,6 +37,7 @@
             <Table.Row>
               <Table.Cell class="font-semibold">{result(r)}</Table.Cell>
               <Table.Cell>{r.game_type}</Table.Cell>
+              <Table.Cell class="text-right">{r.player_count ?? '-'}</Table.Cell>
               <Table.Cell class="text-right">{r.total_turns}</Table.Cell>
               <Table.Cell class="font-mono" title={r.params_hash ?? ''}>{shortHash(r.params_hash)}</Table.Cell>
               <Table.Cell>{timeAgo(r.recorded_at)}</Table.Cell>

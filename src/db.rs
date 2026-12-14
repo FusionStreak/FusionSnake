@@ -88,6 +88,8 @@ async fn run_migrations(pool: &SqlitePool) {
     migrate_outcomes_engine(pool).await;
     migrate_game_stats_engine(pool).await;
     migrate_outcomes_attribution(pool).await;
+    migrate_outcomes_duel_game_type(pool).await;
+    migrate_outcomes_player_count(pool).await;
     create_params_sets_table(pool).await;
 }
 
@@ -137,6 +139,55 @@ async fn migrate_outcomes_attribution(pool: &SqlitePool) {
             .await
             .expect("Failed to add engine_version column to outcomes");
         info!("Migrated outcomes table: added 'engine_version' column");
+    }
+}
+
+/// Reclassify rows stored as the old `duel` game type. A Duel is a
+/// `standard`-ruleset game with two snakes, not a mode of its own.
+async fn migrate_outcomes_duel_game_type(pool: &SqlitePool) {
+    let updated =
+        sqlx::query("UPDATE outcomes SET game_type = 'standard' WHERE game_type = 'duel'")
+            .execute(pool)
+            .await
+            .expect("Failed to reclassify duel outcomes as standard")
+            .rows_affected();
+    if updated > 0 {
+        info!("Migrated outcomes table: reclassified {updated} 'duel' rows as 'standard'");
+    }
+}
+
+/// Add the nullable `player_count` column and fill it for rows that lack it
+/// from the `turns` log: the most snakes seen in any turn of the game is the
+/// starting count, since snakes are only ever removed. Rows whose game has no
+/// logged turns stay `NULL`.
+async fn migrate_outcomes_player_count(pool: &SqlitePool) {
+    if !has_column(pool, "outcomes", "player_count").await {
+        sqlx::query("ALTER TABLE outcomes ADD COLUMN player_count INTEGER")
+            .execute(pool)
+            .await
+            .expect("Failed to add player_count column to outcomes");
+        info!("Migrated outcomes table: added 'player_count' column");
+    }
+    let updated = sqlx::query(
+        r"
+        UPDATE outcomes
+        SET player_count = (
+            SELECT MAX(t.num_snakes) FROM turns t
+            WHERE t.engine = outcomes.engine AND t.game_id = outcomes.game_id
+        )
+        WHERE player_count IS NULL
+          AND EXISTS (
+            SELECT 1 FROM turns t
+            WHERE t.engine = outcomes.engine AND t.game_id = outcomes.game_id
+          )
+        ",
+    )
+    .execute(pool)
+    .await
+    .expect("Failed to backfill outcomes.player_count")
+    .rows_affected();
+    if updated > 0 {
+        info!("Migrated outcomes table: backfilled player_count for {updated} rows");
     }
 }
 
@@ -597,6 +648,8 @@ pub struct OutcomeRecord {
     pub source: GameSource,
     pub game_type: GameType,
     pub max_length_reached: u32,
+    /// Snakes on the board at the start, if the game was tracked from `/start`.
+    pub player_count: Option<u32>,
     /// Hash of the engine params live when the game ended.
     pub params_hash: Option<u64>,
     /// Server version that played the game.
@@ -622,9 +675,17 @@ impl OutcomeRecord {
             source,
             game_type,
             max_length_reached,
+            player_count: None,
             params_hash: None,
             engine_version: None,
         }
+    }
+
+    /// Records how many snakes started the game.
+    #[must_use]
+    pub fn with_player_count(mut self, player_count: Option<u32>) -> Self {
+        self.player_count = player_count;
+        self
     }
 
     /// Records which params and server version played this game.
@@ -648,8 +709,10 @@ pub async fn insert_outcome(
     if let Err(e) = sqlx::query(
         r"
         INSERT OR REPLACE INTO outcomes
-            (game_id, won, is_draw, total_turns, total_food_eaten, source, game_type, max_length_reached, recorded_at, engine, params_hash, engine_version)
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+            (game_id, won, is_draw, total_turns, total_food_eaten, source, game_type, max_length_reached, recorded_at, engine, params_hash, engine_version, player_count)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
+            -- untracked games (e.g. after a restart) fall back to the turns log
+            COALESCE(?13, (SELECT MAX(num_snakes) FROM turns WHERE engine = ?10 AND game_id = ?1)))
         ",
     )
     .bind(game_id)
@@ -664,6 +727,7 @@ pub async fn insert_outcome(
     .bind(engine)
     .bind(outcome.params_hash.map(format_params_hash))
     .bind(outcome.engine_version)
+    .bind(outcome.player_count.map(i64::from))
     .execute(pool)
     .await
     {
@@ -1017,6 +1081,7 @@ pub async fn get_outcomes(
                         .try_get::<Option<String>, _>("game_type")
                         .unwrap_or(None)
                         .into(),
+                    player_count: r.try_get("player_count").unwrap_or(None),
                     max_length_reached: r.try_get("max_length_reached").unwrap_or(0),
                     params_hash: r.try_get("params_hash").unwrap_or(None),
                     engine_version: r.try_get("engine_version").unwrap_or(None),
@@ -1163,6 +1228,8 @@ pub struct OutcomeFilter<'a> {
     pub source: Option<&'a str>,
     /// A `GameType::as_str()` value.
     pub game_type: Option<&'a str>,
+    /// Snakes at the start of the game. Rows without a recorded count never match.
+    pub player_count: Option<u32>,
 }
 
 /// Per-(engine, params hash[, version]) win/loss comparison.
@@ -1193,6 +1260,7 @@ pub async fn get_params_comparison(
         WHERE (?1 IS NULL OR engine = ?1)
           AND (?2 IS NULL OR COALESCE(source, 'unknown') = ?2)
           AND (?3 IS NULL OR COALESCE(game_type, 'unknown') = ?3)
+          AND (?5 IS NULL OR player_count = ?5)
         GROUP BY engine, params_hash, version_key
         ORDER BY last_played DESC
         ",
@@ -1201,6 +1269,7 @@ pub async fn get_params_comparison(
     .bind(filter.source)
     .bind(filter.game_type)
     .bind(merge_versions)
+    .bind(filter.player_count)
     .fetch_all(pool)
     .await
     {
@@ -1261,6 +1330,7 @@ pub async fn get_stats_history(
             o.source,
             o.game_type,
             o.max_length_reached,
+            o.player_count,
             o.recorded_at,
             o.params_hash,
             o.engine_version,
@@ -1271,6 +1341,7 @@ pub async fn get_stats_history(
         WHERE (?1 IS NULL OR o.engine = ?1)
           AND (?2 IS NULL OR COALESCE(o.source, 'unknown') = ?2)
           AND (?3 IS NULL OR COALESCE(o.game_type, 'unknown') = ?3)
+          AND (?5 IS NULL OR o.player_count = ?5)
         ORDER BY o.recorded_at DESC
         LIMIT ?4
         ",
@@ -1279,6 +1350,7 @@ pub async fn get_stats_history(
     .bind(filter.source)
     .bind(filter.game_type)
     .bind(limit)
+    .bind(filter.player_count)
     .fetch_all(pool)
     .await
     {
@@ -1308,6 +1380,7 @@ pub async fn get_stats_history(
                             .try_get::<Option<String>, _>("game_type")
                             .unwrap_or(None)
                             .into(),
+                        player_count: r.try_get("player_count").unwrap_or(None),
                         max_length_reached: r.try_get("max_length_reached").unwrap_or(0),
                         recorded_at: r.get("recorded_at"),
                         params_hash: r.try_get("params_hash").unwrap_or(None),
@@ -1515,12 +1588,132 @@ mod tests {
             engine: None,
             source: Some("unknown"),
             game_type: Some("unknown"),
+            player_count: None,
         };
         let cmp = get_params_comparison(&pool, &filter, false).await.unwrap();
         assert_eq!(cmp.count, 1);
         assert_eq!(cmp.data[0].games, 1);
         let hist = get_stats_history(&pool, &filter, 10).await.unwrap();
         assert_eq!(hist.data.len(), 1);
+    }
+
+    #[actix_web::test]
+    async fn migration_reclassifies_duel_rows_as_standard() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        sqlx::query(
+            "INSERT INTO outcomes (engine, game_id, won, is_draw, total_turns, total_food_eaten, source, game_type, max_length_reached, recorded_at)
+             VALUES ('standard', 'old', 1, 0, 10, 1, 'custom', 'duel', 3, 'T1')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        run_migrations(&pool).await;
+        let game_type: String =
+            sqlx::query_scalar("SELECT game_type FROM outcomes WHERE game_id = 'old'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(game_type, "standard");
+    }
+
+    async fn insert_turn_row(pool: &SqlitePool, game_id: &str, turn: i64, num_snakes: i64) {
+        sqlx::query(
+            "INSERT INTO turns (engine, game_id, turn, health, length, head_x, head_y, board_width, board_height,
+                num_snakes, num_food, num_hazards, hazard_damage_per_turn, max_enemy_length, min_enemy_length,
+                length_advantage, chosen_move, search_depth, eval_score, search_time_ms, recorded_at)
+             VALUES ('standard', ?1, ?2, 100, 3, 0, 0, 11, 11, ?3, 0, 0, 0, 3, 3, 0, 'up', 1, 0, 1, 'T')",
+        )
+        .bind(game_id)
+        .bind(turn)
+        .bind(num_snakes)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    async fn player_count_of(pool: &SqlitePool, game_id: &str) -> Option<i64> {
+        sqlx::query_scalar("SELECT player_count FROM outcomes WHERE game_id = ?1")
+            .bind(game_id)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    #[actix_web::test]
+    async fn migration_backfills_player_count_from_turns() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        sqlx::query(
+            "INSERT INTO outcomes (engine, game_id, won, is_draw, total_turns, total_food_eaten, source, game_type, max_length_reached, recorded_at)
+             VALUES ('standard', 'old', 1, 0, 10, 1, 'custom', 'standard', 3, 'T1'),
+                    ('standard', 'no-turns', 1, 0, 10, 1, 'custom', 'standard', 3, 'T2')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        insert_turn_row(&pool, "old", 0, 4).await;
+        insert_turn_row(&pool, "old", 50, 2).await;
+        run_migrations(&pool).await;
+        assert_eq!(player_count_of(&pool, "old").await, Some(4));
+        assert_eq!(player_count_of(&pool, "no-turns").await, None);
+    }
+
+    #[actix_web::test]
+    async fn untracked_outcome_takes_player_count_from_turns() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        insert_turn_row(&pool, "g1", 0, 2).await;
+        let record = OutcomeRecord::new(
+            true,
+            false,
+            10,
+            1,
+            GameSource::Custom,
+            GameType::Standard,
+            3,
+        );
+        insert_outcome(&pool, "standard", "g1", record).await;
+        assert_eq!(player_count_of(&pool, "g1").await, Some(2));
+
+        let record = record.with_player_count(Some(4));
+        insert_outcome(&pool, "standard", "g2", record).await;
+        assert_eq!(player_count_of(&pool, "g2").await, Some(4));
+    }
+
+    #[actix_web::test]
+    async fn filters_by_player_count() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        let base = OutcomeRecord::new(
+            true,
+            false,
+            10,
+            1,
+            GameSource::Custom,
+            GameType::Standard,
+            3,
+        );
+        insert_outcome(&pool, "standard", "duel", base.with_player_count(Some(2))).await;
+        insert_outcome(&pool, "standard", "four", base.with_player_count(Some(4))).await;
+        insert_outcome(&pool, "standard", "legacy", base).await;
+
+        let f = OutcomeFilter {
+            player_count: Some(2),
+            ..Default::default()
+        };
+        let hist = get_stats_history(&pool, &f, 10).await.unwrap();
+        assert_eq!(hist.count, 1);
+        assert_eq!(hist.data[0].game_id, "duel");
+        assert_eq!(hist.data[0].player_count, Some(2));
+        assert_eq!(
+            get_params_comparison(&pool, &f, true).await.unwrap().data[0].games,
+            1
+        );
+        let all = get_stats_history(&pool, &OutcomeFilter::default(), 10)
+            .await
+            .unwrap();
+        assert_eq!(all.count, 3);
     }
 
     #[actix_web::test]
@@ -1572,7 +1765,7 @@ mod tests {
     async fn comparison_splits_by_version_unless_merged() {
         let pool = memory_pool().await;
         run_migrations(&pool).await;
-        let (s, t) = (GameSource::OfficialArena, GameType::Duel);
+        let (s, t) = (GameSource::OfficialArena, GameType::Solo);
         seed(&pool, "standard", "g1", true, s, t, Some(0xa), "1.0.0").await;
         seed(&pool, "standard", "g2", false, s, t, Some(0xa), "1.0.0").await;
         seed(&pool, "standard", "g3", true, s, t, Some(0xa), "1.1.0").await;
@@ -1603,7 +1796,7 @@ mod tests {
             "g1",
             true,
             GameSource::OfficialArena,
-            GameType::Duel,
+            GameType::Solo,
             h,
             "1",
         )
@@ -1642,7 +1835,7 @@ mod tests {
     async fn comparison_groups_null_hash_as_unknown() {
         let pool = memory_pool().await;
         run_migrations(&pool).await;
-        let (s, t) = (GameSource::Custom, GameType::Duel);
+        let (s, t) = (GameSource::Custom, GameType::Solo);
         seed(&pool, "standard", "g1", true, s, t, None, "1").await;
         seed(&pool, "standard", "g2", false, s, t, None, "1").await;
         let rows = get_params_comparison(&pool, &OutcomeFilter::default(), true)
@@ -1657,7 +1850,7 @@ mod tests {
     async fn history_cumulative_counts_only_filtered_rows() {
         let pool = memory_pool().await;
         run_migrations(&pool).await;
-        let t = GameType::Duel;
+        let t = GameType::Solo;
         seed(
             &pool,
             "standard",

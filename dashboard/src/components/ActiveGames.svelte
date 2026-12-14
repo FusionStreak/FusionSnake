@@ -19,6 +19,7 @@
         <Table.Header>
           <Table.Row>
             <Table.Head>Game type</Table.Head>
+            <Table.Head class="text-right">Players</Table.Head>
             <Table.Head>Turn</Table.Head>
             <Table.Head>Started</Table.Head>
             <Table.Head>Arena</Table.Head>
@@ -29,6 +30,7 @@
             {@const link = arenaLink(g.game_id, g.source)}
             <Table.Row>
               <Table.Cell>{g.game_type}</Table.Cell>
+              <Table.Cell class="text-right">{g.player_count}</Table.Cell>
               <Table.Cell>{g.last_turn}</Table.Cell>
               <Table.Cell>{timeAgo(g.started_at)}</Table.Cell>
               <Table.Cell>

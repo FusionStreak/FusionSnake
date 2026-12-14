@@ -85,8 +85,11 @@ pub struct StatsHistoryRecord {
     pub total_food_eaten: i64,
     /// Where the game originated (e.g. `"official"`, `"official_arena"`, `"custom"`, `"unknown"`).
     pub source: GameSource,
-    /// The game mode (`"duel"`, `"standard"`, `"battle_royale"`, `"constrictor"`, `"unknown"`).
+    /// The game mode, from the ruleset (`"standard"`, `"solo"`, `"battle_royal"`, `"constrictor"`, `"unknown"`).
+    /// Duels are `"standard"`; tell them apart with `player_count`.
     pub game_type: GameType,
+    /// Number of snakes at the start of the game (2 for a Duel), or `null` if not recorded.
+    pub player_count: Option<i64>,
     /// Maximum snake length reached in the game.
     pub max_length_reached: i64,
     /// RFC 3339 timestamp.
@@ -182,8 +185,11 @@ pub struct OutcomeRecord {
     pub total_food_eaten: i64,
     /// Where the game originated (e.g. `"official"`, `"official_arena"`, `"custom"`, `"unknown"`).
     pub source: GameSource,
-    /// The game mode (`"duel"`, `"standard"`, `"battle_royale"`, `"constrictor"`, `"unknown"`).
+    /// The game mode, from the ruleset (`"standard"`, `"solo"`, `"battle_royal"`, `"constrictor"`, `"unknown"`).
+    /// Duels are `"standard"`; tell them apart with `player_count`.
     pub game_type: GameType,
+    /// Number of snakes at the start of the game (2 for a Duel), or `null` if not recorded.
+    pub player_count: Option<i64>,
     /// Maximum snake length reached in the game.
     pub max_length_reached: i64,
     /// Hash of the engine params live when the game ended. `null` for older games.
@@ -292,6 +298,8 @@ pub struct ActiveGameRecord {
     pub source: GameSource,
     /// Game mode.
     pub game_type: GameType,
+    /// Number of snakes at the start of the game (2 for a Duel).
+    pub player_count: u32,
     /// Last turn seen.
     pub last_turn: u32,
     /// When the game started (UTC).

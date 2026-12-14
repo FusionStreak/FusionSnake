@@ -115,7 +115,7 @@ pub async fn handle_start<E: SnakeEngine + 'static>(
             .get(actix_web::http::header::USER_AGENT)
             .and_then(|v| v.to_str().ok()),
     );
-    let game_type = GameType::from_game_state(&game_state.game, &game_state.board);
+    let game_type = GameType::from_game(&game_state.game);
 
     let start_hash = params_hash(&engine.get_params().await);
 
@@ -129,6 +129,7 @@ pub async fn handle_start<E: SnakeEngine + 'static>(
                 max_length_reached: game_state.you.length,
                 source,
                 game_type,
+                player_count: u32::try_from(game_state.board.snakes.len()).unwrap_or(u32::MAX),
                 params_hash: start_hash,
             },
         );
@@ -235,6 +236,9 @@ pub async fn handle_end<E: SnakeEngine + 'static>(
 
     let params_hash =
         stats::outcome_params_hash(tracked.as_ref(), params_hash(&engine.get_params().await));
+    // The `/end` board no longer holds eliminated snakes, so only a tracked
+    // game knows the starting count; `insert_outcome` falls back to the turns log.
+    let player_count = tracked.as_ref().map(|g| g.player_count);
 
     let (turns, food_eaten, source, game_type, max_length_reached) = match tracked {
         Some(game) => (
@@ -248,7 +252,7 @@ pub async fn handle_end<E: SnakeEngine + 'static>(
             game_state.turn.cast_unsigned(),
             0,
             GameSource::Unknown,
-            GameType::from_game_state(&game_state.game, &game_state.board),
+            GameType::from_game(&game_state.game),
             game_state.you.length,
         ),
     };
@@ -266,7 +270,8 @@ pub async fn handle_end<E: SnakeEngine + 'static>(
             game_type,
             max_length_reached,
         )
-        .attributed_to(params_hash, env!("CARGO_PKG_VERSION")),
+        .attributed_to(params_hash, env!("CARGO_PKG_VERSION"))
+        .with_player_count(player_count),
     );
     training.log_game_stats(name, turns, food_eaten, won, is_draw);
 
