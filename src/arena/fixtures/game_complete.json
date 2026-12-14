@@ -1,0 +1,205 @@
+{
+  "Game": {
+    "ID": "00000000-0000-4000-8000-000000000001",
+    "Status": "complete",
+    "ArenaStatus": "finished",
+    "Width": 11,
+    "Height": 11,
+    "Ruleset": {
+      "damagePerTurn": "15",
+      "foodSpawnChance": "15",
+      "minimumFood": "1",
+      "name": "standard"
+    },
+    "RulesetName": "standard",
+    "RulesStages": [
+      "game_over.standard",
+      "movement.standard",
+      "starvation.standard",
+      "hazard_damage.standard",
+      "feed_snakes.standard",
+      "elimination.standard"
+    ],
+    "Map": "standard",
+    "Source": "arena",
+    "SnakeTimeout": 500,
+    "MaxTurns": 5000,
+    "FoodSpawns": [],
+    "HazardSpawns": [],
+    "Created": "1797210732279323"
+  },
+  "LastFrame": {
+    "Food": [
+      {
+        "X": 6,
+        "Y": 4
+      }
+    ],
+    "GameState": {},
+    "Hazards": [],
+    "PointState": [],
+    "Snakes": [
+      {
+        "APIVersion": "",
+        "Author": "opponent-1",
+        "Body": [
+          {
+            "X": 3,
+            "Y": 5
+          },
+          {
+            "X": 3,
+            "Y": 4
+          },
+          {
+            "X": 3,
+            "Y": 5
+          }
+        ],
+        "Color": "#17a589",
+        "Death": {
+          "Cause": "self-collision",
+          "EliminatedBy": "11111111-1111-4111-8111-111111111111",
+          "Turn": 358
+        },
+        "EliminatedBy": "11111111-1111-4111-8111-111111111111",
+        "EliminatedCause": "self-collision",
+        "Error": "",
+        "HeadType": "default",
+        "Health": 95,
+        "ID": "11111111-1111-4111-8111-111111111111",
+        "IsBot": false,
+        "IsEnvironment": false,
+        "Latency": "0",
+        "Name": "opponent-1",
+        "ProxyURL": "",
+        "Shout": "",
+        "Squad": "",
+        "StatusCode": 0,
+        "TailType": "default",
+        "TimingMicros": {},
+        "URL": ""
+      },
+      {
+        "APIVersion": "",
+        "Author": "opponent-2",
+        "Body": [
+          {
+            "X": 5,
+            "Y": 5
+          },
+          {
+            "X": 4,
+            "Y": 5
+          },
+          {
+            "X": 4,
+            "Y": 6
+          }
+        ],
+        "Color": "#b579ff",
+        "Death": null,
+        "EliminatedBy": "",
+        "EliminatedCause": "",
+        "Error": "",
+        "HeadType": "default",
+        "Health": 91,
+        "ID": "22222222-2222-4222-8222-222222222222",
+        "IsBot": false,
+        "IsEnvironment": false,
+        "Latency": "30",
+        "Name": "opponent-2",
+        "ProxyURL": "",
+        "Shout": "",
+        "Squad": "",
+        "StatusCode": 200,
+        "TailType": "default",
+        "TimingMicros": {},
+        "URL": ""
+      },
+      {
+        "APIVersion": "",
+        "Author": "opponent-3",
+        "Body": [
+          {
+            "X": 7,
+            "Y": 1
+          },
+          {
+            "X": 6,
+            "Y": 1
+          },
+          {
+            "X": 5,
+            "Y": 1
+          }
+        ],
+        "Color": "#1f6feb",
+        "Death": {
+          "Cause": "out-of-health",
+          "EliminatedBy": "",
+          "Turn": 102
+        },
+        "EliminatedBy": "",
+        "EliminatedCause": "out-of-health",
+        "Error": "",
+        "HeadType": "default",
+        "Health": 0,
+        "ID": "33333333-3333-4333-8333-333333333333",
+        "IsBot": false,
+        "IsEnvironment": false,
+        "Latency": "0",
+        "Name": "opponent-3",
+        "ProxyURL": "",
+        "Shout": "",
+        "Squad": "",
+        "StatusCode": 0,
+        "TailType": "default",
+        "TimingMicros": {},
+        "URL": ""
+      },
+      {
+        "APIVersion": "",
+        "Author": "FusionStreak",
+        "Body": [
+          {
+            "X": 1,
+            "Y": 9
+          },
+          {
+            "X": 1,
+            "Y": 8
+          },
+          {
+            "X": 1,
+            "Y": 9
+          }
+        ],
+        "Color": "#f54a00",
+        "Death": {
+          "Cause": "self-collision",
+          "EliminatedBy": "you-id",
+          "Turn": 364
+        },
+        "EliminatedBy": "you-id",
+        "EliminatedCause": "self-collision",
+        "Error": "",
+        "HeadType": "pixel-round",
+        "Health": 98,
+        "ID": "you-id",
+        "IsBot": false,
+        "IsEnvironment": false,
+        "Latency": "19",
+        "Name": "FusionSnake",
+        "ProxyURL": "",
+        "Shout": "",
+        "Squad": "",
+        "StatusCode": 200,
+        "TailType": "mlh-gene",
+        "TimingMicros": {},
+        "URL": ""
+      }
+    ],
+    "Turn": 364
+  }
+}

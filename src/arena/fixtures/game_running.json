@@ -1,0 +1,31 @@
+{
+  "Game": {
+    "ID": "00000000-0000-4000-8000-000000000002",
+    "Status": "running",
+    "ArenaStatus": "running",
+    "Width": 11,
+    "Height": 11,
+    "Ruleset": {
+      "damagePerTurn": "15",
+      "foodSpawnChance": "15",
+      "minimumFood": "1",
+      "name": "standard"
+    },
+    "RulesetName": "standard",
+    "RulesStages": [
+      "game_over.standard",
+      "movement.standard",
+      "starvation.standard",
+      "hazard_damage.standard",
+      "feed_snakes.standard",
+      "elimination.standard"
+    ],
+    "Map": "standard",
+    "Source": "arena",
+    "SnakeTimeout": 500,
+    "MaxTurns": 5000,
+    "FoodSpawns": [],
+    "HazardSpawns": [],
+    "Created": "1797210732279323"
+  }
+}
