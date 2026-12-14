@@ -282,6 +282,7 @@ async fn handle_stats_history(
         source: query.source.map(GameSource::as_str),
         game_type: query.game_type.map(GameType::as_str),
         player_count: query.players,
+        params_hash: None,
     };
     match db::get_stats_history(&pool, &filter, limit).await {
         Ok(data) => HttpResponse::Ok().json(data),
@@ -325,8 +326,95 @@ async fn handle_params_comparison(
         source: query.source.map(GameSource::as_str),
         game_type: query.game_type.map(GameType::as_str),
         player_count: query.players,
+        params_hash: None,
     };
     match db::get_params_comparison(&pool, &filter, query.merge_versions.unwrap_or(false)).await {
+        Ok(data) => HttpResponse::Ok().json(data),
+        Err(msg) => {
+            HttpResponse::InternalServerError().json(responses::ErrorResponse { error: msg })
+        }
+    }
+}
+
+#[derive(Deserialize, utoipa::IntoParams)]
+struct DeathsQuery {
+    /// Filter by engine (e.g. `standard`).
+    engine: Option<String>,
+    /// Filter by game source.
+    source: Option<GameSource>,
+    /// Filter by game type.
+    game_type: Option<GameType>,
+    /// Filter by the number of snakes at the start of the game (2 for Duels).
+    players: Option<u32>,
+    /// Filter by params hash (16 hex digits).
+    params_hash: Option<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/stats/deaths",
+    tag = "Stats",
+    params(DeathsQuery),
+    responses(
+        (status = 200, description = "Death causes and turns in Arena games", body = responses::DeathStats),
+        (status = 400, description = "Invalid query parameter", body = responses::ErrorResponse),
+        (status = 500, description = "Database error", body = responses::ErrorResponse)
+    )
+)]
+async fn handle_stats_deaths(
+    pool: Data<SqlitePool>,
+    query: web::Query<DeathsQuery>,
+) -> HttpResponse {
+    let filter = db::OutcomeFilter {
+        engine: query.engine.as_deref(),
+        source: query.source.map(GameSource::as_str),
+        game_type: query.game_type.map(GameType::as_str),
+        player_count: query.players,
+        params_hash: query.params_hash.as_deref(),
+    };
+    match db::get_death_stats(&pool, &filter).await {
+        Ok(data) => HttpResponse::Ok().json(data),
+        Err(msg) => {
+            HttpResponse::InternalServerError().json(responses::ErrorResponse { error: msg })
+        }
+    }
+}
+
+#[derive(Deserialize, utoipa::IntoParams)]
+struct RatingQuery {
+    /// Filter by engine (e.g. `standard`).
+    engine: Option<String>,
+    /// Filter by game source. Only `official_arena` has ratings.
+    source: Option<GameSource>,
+    /// Filter by the leaderboard's game type.
+    game_type: Option<GameType>,
+    /// Filter by the leaderboard's snakes per game (2 for Duels).
+    players: Option<u32>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/stats/rating",
+    tag = "Stats",
+    params(RatingQuery),
+    responses(
+        (status = 200, description = "Arena rating history per leaderboard", body = responses::RatingSeriesResponse),
+        (status = 400, description = "Invalid query parameter", body = responses::ErrorResponse),
+        (status = 500, description = "Database error", body = responses::ErrorResponse)
+    )
+)]
+async fn handle_stats_rating(
+    pool: Data<SqlitePool>,
+    query: web::Query<RatingQuery>,
+) -> HttpResponse {
+    let filter = db::OutcomeFilter {
+        engine: query.engine.as_deref(),
+        source: query.source.map(GameSource::as_str),
+        game_type: query.game_type.map(GameType::as_str),
+        player_count: query.players,
+        params_hash: None,
+    };
+    match db::get_rating_series(&pool, &filter).await {
         Ok(data) => HttpResponse::Ok().json(data),
         Err(msg) => {
             HttpResponse::InternalServerError().json(responses::ErrorResponse { error: msg })
@@ -372,6 +460,8 @@ impl utoipa::Modify for SecurityAddon {
         handle_stats,
         handle_stats_history,
         handle_params_comparison,
+        handle_stats_deaths,
+        handle_stats_rating,
         handle_training_turns,
         handle_training_outcomes,
         handle_training_summary,
@@ -391,6 +481,12 @@ impl utoipa::Modify for SecurityAddon {
         responses::PaginatedStatsHistory,
         responses::ParamsComparisonRow,
         responses::ParamsComparisonResponse,
+        responses::DeathCauseCount,
+        responses::TurnBucket,
+        responses::DeathStats,
+        responses::RatingPointRecord,
+        responses::RatingSeries,
+        responses::RatingSeriesResponse,
         responses::TrainingAverages,
         responses::TrainingSummary,
         responses::ParamsSetRecord,
@@ -534,6 +630,8 @@ async fn main() -> std::io::Result<()> {
             .route("/stats", get().to(handle_stats))
             .route("/stats/history", get().to(handle_stats_history))
             .route("/stats/params", get().to(handle_params_comparison))
+            .route("/stats/deaths", get().to(handle_stats_deaths))
+            .route("/stats/rating", get().to(handle_stats_rating))
             .route("/training/turns", get().to(handle_training_turns))
             .route("/training/outcomes", get().to(handle_training_outcomes))
             .route("/training/summary", get().to(handle_training_summary))
