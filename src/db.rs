@@ -90,6 +90,8 @@ async fn run_migrations(pool: &SqlitePool) {
     migrate_outcomes_attribution(pool).await;
     migrate_outcomes_duel_game_type(pool).await;
     migrate_outcomes_player_count(pool).await;
+    migrate_outcomes_you_id(pool).await;
+    create_arena_tables(pool).await;
     create_params_sets_table(pool).await;
 }
 
@@ -188,6 +190,71 @@ async fn migrate_outcomes_player_count(pool: &SqlitePool) {
     .rows_affected();
     if updated > 0 {
         info!("Migrated outcomes table: backfilled player_count for {updated} rows");
+    }
+}
+
+/// Add the nullable `you_id` column: our snake's id in that game, which is how
+/// the Arena identifies us. Rows from before this migration keep `NULL`.
+async fn migrate_outcomes_you_id(pool: &SqlitePool) {
+    if !has_column(pool, "outcomes", "you_id").await {
+        sqlx::query("ALTER TABLE outcomes ADD COLUMN you_id TEXT")
+            .execute(pool)
+            .await
+            .expect("Failed to add you_id column to outcomes");
+        info!("Migrated outcomes table: added 'you_id' column");
+    }
+}
+
+const CREATE_ARENA_GAMES: &str = r"
+    CREATE TABLE IF NOT EXISTS arena_games (
+        engine          TEXT    NOT NULL,
+        game_id         TEXT    NOT NULL,
+        created_at_us   INTEGER,
+        placement       INTEGER,
+        death_turn      INTEGER,
+        death_cause     TEXT,
+        status          TEXT    NOT NULL,
+        fetched_at      TEXT    NOT NULL,
+        PRIMARY KEY (engine, game_id)
+    )
+";
+
+const CREATE_ARENA_RATINGS: &str = r"
+    CREATE TABLE IF NOT EXISTS arena_ratings (
+        engine          TEXT    NOT NULL,
+        leaderboard_id  TEXT    NOT NULL,
+        season_id       TEXT    NOT NULL,
+        created_at_us   INTEGER NOT NULL,
+        display_score   REAL    NOT NULL,
+        smoothed_score  REAL    NOT NULL,
+        PRIMARY KEY (engine, leaderboard_id, created_at_us)
+    )
+";
+
+const CREATE_ARENA_LEADERBOARDS: &str = r"
+    CREATE TABLE IF NOT EXISTS arena_leaderboards (
+        leaderboard_id  TEXT    PRIMARY KEY,
+        name            TEXT    NOT NULL,
+        game_type       TEXT    NOT NULL,
+        match_size      INTEGER NOT NULL
+    )
+";
+
+/// Create the tables holding Arena data about our own snakes.
+async fn create_arena_tables(pool: &SqlitePool) {
+    for (name, sql) in [
+        ("arena_games", CREATE_ARENA_GAMES),
+        ("arena_ratings", CREATE_ARENA_RATINGS),
+        ("arena_leaderboards", CREATE_ARENA_LEADERBOARDS),
+        (
+            "idx_arena_games_created",
+            "CREATE INDEX IF NOT EXISTS idx_arena_games_created ON arena_games (created_at_us)",
+        ),
+    ] {
+        sqlx::query(sql)
+            .execute(pool)
+            .await
+            .unwrap_or_else(|e| panic!("Failed to create {name}: {e}"));
     }
 }
 
@@ -639,7 +706,7 @@ pub async fn insert_turn(pool: &SqlitePool, engine: &str, game_id: &str, f: &Mov
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct OutcomeRecord {
     pub won: bool,
     pub is_draw: bool,
@@ -654,6 +721,8 @@ pub struct OutcomeRecord {
     pub params_hash: Option<u64>,
     /// Server version that played the game.
     pub engine_version: Option<&'static str>,
+    /// Our snake's id in this game, as the Arena knows it.
+    pub you_id: Option<String>,
 }
 
 impl OutcomeRecord {
@@ -678,6 +747,7 @@ impl OutcomeRecord {
             player_count: None,
             params_hash: None,
             engine_version: None,
+            you_id: None,
         }
     }
 
@@ -685,6 +755,13 @@ impl OutcomeRecord {
     #[must_use]
     pub fn with_player_count(mut self, player_count: Option<u32>) -> Self {
         self.player_count = player_count;
+        self
+    }
+
+    /// Records our snake's id in this game.
+    #[must_use]
+    pub fn with_you_id(mut self, id: String) -> Self {
+        self.you_id = Some(id);
         self
     }
 
@@ -709,10 +786,11 @@ pub async fn insert_outcome(
     if let Err(e) = sqlx::query(
         r"
         INSERT OR REPLACE INTO outcomes
-            (game_id, won, is_draw, total_turns, total_food_eaten, source, game_type, max_length_reached, recorded_at, engine, params_hash, engine_version, player_count)
+            (game_id, won, is_draw, total_turns, total_food_eaten, source, game_type, max_length_reached, recorded_at, engine, params_hash, engine_version, player_count, you_id)
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
             -- untracked games (e.g. after a restart) fall back to the turns log
-            COALESCE(?13, (SELECT MAX(num_snakes) FROM turns WHERE engine = ?10 AND game_id = ?1)))
+            COALESCE(?13, (SELECT MAX(num_snakes) FROM turns WHERE engine = ?10 AND game_id = ?1)),
+            ?14)
         ",
     )
     .bind(game_id)
@@ -728,6 +806,7 @@ pub async fn insert_outcome(
     .bind(outcome.params_hash.map(format_params_hash))
     .bind(outcome.engine_version)
     .bind(outcome.player_count.map(i64::from))
+    .bind(outcome.you_id.as_deref())
     .execute(pool)
     .await
     {
@@ -1462,6 +1541,50 @@ mod tests {
     }
 
     #[actix_web::test]
+    async fn arena_tables_migration_is_idempotent() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        run_migrations(&pool).await;
+        for t in ["arena_games", "arena_ratings", "arena_leaderboards"] {
+            let n: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?1",
+            )
+            .bind(t)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(n, 1, "{t}");
+        }
+        assert!(has_column(&pool, "outcomes", "you_id").await);
+    }
+
+    #[actix_web::test]
+    async fn outcome_records_you_id() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        insert_outcome(
+            &pool,
+            "standard",
+            "g1",
+            outcome().with_you_id("d72a-snake".into()),
+        )
+        .await;
+        insert_outcome(&pool, "standard", "g2", outcome()).await;
+        let id: Option<String> =
+            sqlx::query_scalar("SELECT you_id FROM outcomes WHERE game_id = 'g1'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(id.as_deref(), Some("d72a-snake"));
+        let none: Option<String> =
+            sqlx::query_scalar("SELECT you_id FROM outcomes WHERE game_id = 'g2'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(none, None);
+    }
+
+    #[actix_web::test]
     async fn attribution_migration_keeps_rows_and_is_idempotent() {
         let pool = memory_pool().await;
         sqlx::query(CREATE_OUTCOMES).execute(&pool).await.unwrap();
@@ -1673,7 +1796,7 @@ mod tests {
             GameType::Standard,
             3,
         );
-        insert_outcome(&pool, "standard", "g1", record).await;
+        insert_outcome(&pool, "standard", "g1", record.clone()).await;
         assert_eq!(player_count_of(&pool, "g1").await, Some(2));
 
         let record = record.with_player_count(Some(4));
@@ -1694,8 +1817,20 @@ mod tests {
             GameType::Standard,
             3,
         );
-        insert_outcome(&pool, "standard", "duel", base.with_player_count(Some(2))).await;
-        insert_outcome(&pool, "standard", "four", base.with_player_count(Some(4))).await;
+        insert_outcome(
+            &pool,
+            "standard",
+            "duel",
+            base.clone().with_player_count(Some(2)),
+        )
+        .await;
+        insert_outcome(
+            &pool,
+            "standard",
+            "four",
+            base.clone().with_player_count(Some(4)),
+        )
+        .await;
         insert_outcome(&pool, "standard", "legacy", base).await;
 
         let f = OutcomeFilter {
