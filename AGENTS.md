@@ -13,6 +13,7 @@ FusionSnake is a Rust (edition 2024, Actix Web) [Battlesnake](https://docs.battl
 | `src/` | Server binary `fusion-snake`: routing, middleware, DB, stats/training endpoints |
 | `src/engine_registry.rs` | The list of engines; primes, validates names, mounts routes, adds OpenAPI schemas |
 | `src/engine_routes.rs` | Generic `/<engine>/{,start,move,end,config}` handlers over `E: SnakeEngine` |
+| `src/arena/` | Optional Battlesnake Arena enrichment: `mod.rs` (config, queue, start), `client.rs`, `parse.rs`, `worker.rs`, `fixtures/` |
 | `src/db.rs` | SQLite schema, idempotent startup migrations, all queries |
 | `crates/fusion-core/` | `SnakeEngine` trait, `EngineInfo`, `EngineMoveDecision`, `MoveFeatures` |
 | `crates/fusion-models/` | Battlesnake API types (`GameState`, `Board`, …), `GameType`, `GameSource` |
@@ -58,6 +59,7 @@ Manual smoke test: run the server with throwaway state, e.g. `DATABASE_URL=sqlit
 - **Engine names** are route prefixes and DB keys. They must be lowercase `[a-z0-9_-]`, unique, and not `stats`, `training`, `api-doc`, `status` or `dashboard` (checked at startup). Never rename an existing engine: its stats and training rows are keyed by the name.
 - **Everything is attributed to an engine.** `turns`, `outcomes` and `game_stats` carry an `engine` column. `ActiveGames` is keyed by `(engine, game_id)`. New per-game data must follow the same pattern. New stats/training endpoints take an optional `?engine=` filter.
 - **Don't block the move response on I/O.** DB writes go through `TrainingLogger`, which `tokio::spawn`s them (fire-and-forget).
+- **Arena API calls only from `src/arena/`**, always with the token and the `FusionStreak` User-Agent, never on the move path. Store only facts about our own snake.
 - **`MoveFeatures` is shared by all engines.** Changing it means changing the `turns` table, `db::insert_turn`, `responses::TurnRecord` and every engine.
 
 ## Conventions
