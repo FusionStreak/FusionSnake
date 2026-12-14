@@ -33,3 +33,10 @@ export function timeAgo(iso: string, now: Date = new Date()): string {
 export function percent(v: unknown): string {
   return typeof v === 'number' ? `${v.toFixed(1)}%` : String(v)
 }
+
+/** A number with an explicit sign (`+1.5`, `-0.3`) to `digits` decimals; null is `-`. */
+export function signed(v: number | null, digits: number): string {
+  if (v === null) return '-'
+  const t = v.toFixed(digits)
+  return v > 0 ? `+${t}` : t
+}
