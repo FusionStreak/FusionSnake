@@ -98,6 +98,16 @@ pub struct StatsHistoryRecord {
     pub params_hash: Option<String>,
     /// Engine version that played the game, or `null` for legacy rows.
     pub engine_version: Option<String>,
+    /// Our finishing place in an Arena game (1 = winner), or `null` if not fetched.
+    pub placement: Option<i64>,
+    /// Turn our snake died on, or `null` if it survived or the game was not fetched.
+    pub death_turn: Option<i64>,
+    /// Arena's cause of our snake's death (e.g. `"snake-collision"`), or `null`.
+    pub death_cause: Option<String>,
+    /// Arena rating after this game, or `null` if no rating point matches it.
+    pub rating_after: Option<f64>,
+    /// Rating change from the previous point in the same season, or `null`.
+    pub rating_delta: Option<f64>,
     pub cumulative_wins: i64,
     pub cumulative_games: i64,
     /// Cumulative win rate formatted to one decimal place.
@@ -120,6 +130,10 @@ pub struct ParamsComparisonRow {
     pub win_rate: f64,
     pub avg_turns: f64,
     pub avg_max_length: f64,
+    /// Average Arena placement, or `null` if no game has one.
+    pub avg_placement: Option<f64>,
+    /// Average Arena rating change per game, or `null` if no game has one.
+    pub avg_rating_delta: Option<f64>,
     /// RFC 3339 timestamp of the first game.
     pub first_played: String,
     /// RFC 3339 timestamp of the last game.
@@ -138,6 +152,74 @@ pub struct ParamsComparisonResponse {
 pub struct PaginatedStatsHistory {
     pub data: Vec<StatsHistoryRecord>,
     pub count: usize,
+}
+
+/// Number of deaths with one cause.
+#[derive(Serialize, ToSchema)]
+pub struct DeathCauseCount {
+    /// Arena's death cause (e.g. `"snake-collision"`).
+    pub cause: String,
+    pub count: i64,
+}
+
+/// Number of deaths in a 25-turn range.
+#[derive(Serialize, ToSchema)]
+pub struct TurnBucket {
+    /// First turn of the range (a multiple of 25).
+    pub start: i64,
+    pub count: i64,
+}
+
+/// How our snakes die in Arena games, from `/stats/deaths`.
+#[derive(Serialize, ToSchema)]
+pub struct DeathStats {
+    /// Arena games with complete facts.
+    pub games: i64,
+    /// Games our snake survived to the end.
+    pub survived: i64,
+    /// Deaths per cause, most common first.
+    pub causes: Vec<DeathCauseCount>,
+    /// Deaths per 25-turn range, earliest first. Empty ranges are left out.
+    pub turn_buckets: Vec<TurnBucket>,
+}
+
+/// One point of an Arena rating history.
+#[derive(Serialize, ToSchema)]
+pub struct RatingPointRecord {
+    /// RFC 3339 timestamp of the rated game.
+    pub at: String,
+    pub season_id: String,
+    /// Displayed rating after the game.
+    pub rating: f64,
+    /// Smoothed rating after the game.
+    pub smoothed: f64,
+    /// Change from the previous point in the same season, or `null` for a season's first point.
+    pub delta: Option<f64>,
+    /// Our game that produced this point, or `null` if it is not in `outcomes`.
+    pub game_id: Option<String>,
+    /// Params hash that game was played with, or `null`.
+    pub params_hash: Option<String>,
+}
+
+/// Rating history of one engine on one Arena leaderboard.
+#[derive(Serialize, ToSchema)]
+pub struct RatingSeries {
+    /// Engine whose snake is rated.
+    pub engine: String,
+    pub leaderboard_id: String,
+    /// Leaderboard name (e.g. `"Duels"`).
+    pub name: String,
+    pub game_type: GameType,
+    /// Snakes per game on this leaderboard.
+    pub players: i64,
+    /// Points, oldest first.
+    pub points: Vec<RatingPointRecord>,
+}
+
+/// Arena rating histories, from `/stats/rating`.
+#[derive(Serialize, ToSchema)]
+pub struct RatingSeriesResponse {
+    pub series: Vec<RatingSeries>,
 }
 
 // ---------------------------------------------------------------------------
@@ -196,6 +278,16 @@ pub struct OutcomeRecord {
     pub params_hash: Option<String>,
     /// Server version that played the game. `null` for older games.
     pub engine_version: Option<String>,
+    /// Our finishing place in an Arena game (1 = winner), or `null` if not fetched.
+    pub placement: Option<i64>,
+    /// Turn our snake died on, or `null` if it survived or the game was not fetched.
+    pub death_turn: Option<i64>,
+    /// Arena's cause of our snake's death (e.g. `"snake-collision"`), or `null`.
+    pub death_cause: Option<String>,
+    /// Arena rating after this game, or `null` if no rating point matches it.
+    pub rating_after: Option<f64>,
+    /// Rating change from the previous point in the same season, or `null`.
+    pub rating_delta: Option<f64>,
     /// RFC 3339 timestamp.
     pub recorded_at: String,
 }

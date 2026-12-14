@@ -1333,6 +1333,32 @@ pub async fn get_turns(
     }
 }
 
+/// `WITH` clause defining `rated`: `arena_ratings` plus `delta`, the change
+/// from the previous point on the same leaderboard and season.
+///
+/// A macro rather than a `const` so `concat!` keeps each query a literal.
+macro_rules! with_rated {
+    () => {
+        r"
+        WITH rated AS (
+          SELECT r.*, r.display_score - LAG(r.display_score) OVER (
+                   PARTITION BY r.engine, r.leaderboard_id, r.season_id ORDER BY r.created_at_us) AS delta
+          FROM arena_ratings r)
+        "
+    };
+}
+
+/// Joins `outcomes o` to its Arena facts `ag` and rating point `rated`.
+macro_rules! outcomes_with_arena {
+    () => {
+        r"
+        FROM outcomes o
+        LEFT JOIN arena_games ag ON ag.engine = o.engine AND ag.game_id = o.game_id
+        LEFT JOIN rated ON rated.engine = o.engine AND rated.created_at_us = ag.created_at_us
+        "
+    };
+}
+
 /// Paginated game outcomes, optionally filtered by `engine`.
 pub async fn get_outcomes(
     pool: &SqlitePool,
@@ -1340,13 +1366,18 @@ pub async fn get_outcomes(
     limit: i64,
     offset: i64,
 ) -> Result<responses::PaginatedOutcomes, String> {
-    match sqlx::query(
+    match sqlx::query(concat!(
+        with_rated!(),
         r"
-        SELECT * FROM outcomes
-        WHERE ?1 IS NULL OR engine = ?1
-        ORDER BY recorded_at DESC LIMIT ?2 OFFSET ?3
+        SELECT o.*, ag.placement, ag.death_turn, ag.death_cause,
+               rated.display_score AS rating_after, rated.delta AS rating_delta
         ",
-    )
+        outcomes_with_arena!(),
+        r"
+        WHERE ?1 IS NULL OR o.engine = ?1
+        ORDER BY o.recorded_at DESC LIMIT ?2 OFFSET ?3
+        ",
+    ))
     .bind(engine)
     .bind(limit)
     .bind(offset)
@@ -1375,6 +1406,11 @@ pub async fn get_outcomes(
                     max_length_reached: r.try_get("max_length_reached").unwrap_or(0),
                     params_hash: r.try_get("params_hash").unwrap_or(None),
                     engine_version: r.try_get("engine_version").unwrap_or(None),
+                    placement: r.get("placement"),
+                    death_turn: r.get("death_turn"),
+                    death_cause: r.get("death_cause"),
+                    rating_after: r.get("rating_after"),
+                    rating_delta: r.get("rating_delta"),
                     recorded_at: r.get("recorded_at"),
                 })
                 .collect();
@@ -1520,6 +1556,15 @@ pub struct OutcomeFilter<'a> {
     pub game_type: Option<&'a str>,
     /// Snakes at the start of the game. Rows without a recorded count never match.
     pub player_count: Option<u32>,
+    /// A `format_params_hash()` value. Rows without a recorded hash never match.
+    pub params_hash: Option<&'a str>,
+}
+
+/// RFC 3339 form of an Arena `created_at_us` timestamp.
+fn format_arena_time(created_at_us: i64) -> Result<String, String> {
+    time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(created_at_us) * 1000)
+        .map(format_timestamp)
+        .map_err(|e| format!("Bad Arena timestamp {created_at_us}: {e}"))
 }
 
 /// Per-(engine, params hash[, version]) win/loss comparison.
@@ -1534,32 +1579,39 @@ pub async fn get_params_comparison(
     filter: &OutcomeFilter<'_>,
     merge_versions: bool,
 ) -> Result<responses::ParamsComparisonResponse, String> {
-    match sqlx::query(
+    match sqlx::query(concat!(
+        with_rated!(),
         r"
-        SELECT engine, params_hash,
-               CASE WHEN ?4 THEN NULL ELSE engine_version END AS version_key,
+        SELECT o.engine, o.params_hash,
+               CASE WHEN ?4 THEN NULL ELSE o.engine_version END AS version_key,
                COUNT(*) AS games,
-               COALESCE(SUM(won), 0) AS wins,
-               COALESCE(SUM(CASE WHEN won = 0 AND is_draw = 0 THEN 1 ELSE 0 END), 0) AS losses,
-               COALESCE(SUM(is_draw), 0) AS draws,
-               COALESCE(AVG(total_turns), 0.0) AS avg_turns,
-               COALESCE(AVG(max_length_reached), 0.0) AS avg_max_length,
-               MIN(recorded_at) AS first_played,
-               MAX(recorded_at) AS last_played
-        FROM outcomes
-        WHERE (?1 IS NULL OR engine = ?1)
-          AND (?2 IS NULL OR COALESCE(source, 'unknown') = ?2)
-          AND (?3 IS NULL OR COALESCE(game_type, 'unknown') = ?3)
-          AND (?5 IS NULL OR player_count = ?5)
-        GROUP BY engine, params_hash, version_key
+               COALESCE(SUM(o.won), 0) AS wins,
+               COALESCE(SUM(CASE WHEN o.won = 0 AND o.is_draw = 0 THEN 1 ELSE 0 END), 0) AS losses,
+               COALESCE(SUM(o.is_draw), 0) AS draws,
+               COALESCE(AVG(o.total_turns), 0.0) AS avg_turns,
+               COALESCE(AVG(o.max_length_reached), 0.0) AS avg_max_length,
+               AVG(ag.placement) AS avg_placement,
+               AVG(rated.delta) AS avg_rating_delta,
+               MIN(o.recorded_at) AS first_played,
+               MAX(o.recorded_at) AS last_played
+        ",
+        outcomes_with_arena!(),
+        r"
+        WHERE (?1 IS NULL OR o.engine = ?1)
+          AND (?2 IS NULL OR COALESCE(o.source, 'unknown') = ?2)
+          AND (?3 IS NULL OR COALESCE(o.game_type, 'unknown') = ?3)
+          AND (?5 IS NULL OR o.player_count = ?5)
+          AND (?6 IS NULL OR o.params_hash = ?6)
+        GROUP BY o.engine, o.params_hash, version_key
         ORDER BY last_played DESC
         ",
-    )
+    ))
     .bind(filter.engine)
     .bind(filter.source)
     .bind(filter.game_type)
     .bind(merge_versions)
     .bind(filter.player_count)
+    .bind(filter.params_hash)
     .fetch_all(pool)
     .await
     {
@@ -1585,6 +1637,8 @@ pub async fn get_params_comparison(
                         win_rate,
                         avg_turns: r.get("avg_turns"),
                         avg_max_length: r.get("avg_max_length"),
+                        avg_placement: r.get("avg_placement"),
+                        avg_rating_delta: r.get("avg_rating_delta"),
                         first_played: r.get("first_played"),
                         last_played: r.get("last_played"),
                     }
@@ -1608,7 +1662,8 @@ pub async fn get_stats_history(
     filter: &OutcomeFilter<'_>,
     limit: i64,
 ) -> Result<responses::PaginatedStatsHistory, String> {
-    match sqlx::query(
+    match sqlx::query(concat!(
+        with_rated!(),
         r"
         SELECT
             o.engine,
@@ -1624,23 +1679,29 @@ pub async fn get_stats_history(
             o.recorded_at,
             o.params_hash,
             o.engine_version,
+            ag.placement, ag.death_turn, ag.death_cause,
+            rated.display_score AS rating_after, rated.delta AS rating_delta,
             -- running aggregates
             SUM(o.won) OVER (ORDER BY o.recorded_at ROWS UNBOUNDED PRECEDING) AS cumulative_wins,
             COUNT(*)   OVER (ORDER BY o.recorded_at ROWS UNBOUNDED PRECEDING) AS cumulative_games
-        FROM outcomes o
+        ",
+        outcomes_with_arena!(),
+        r"
         WHERE (?1 IS NULL OR o.engine = ?1)
           AND (?2 IS NULL OR COALESCE(o.source, 'unknown') = ?2)
           AND (?3 IS NULL OR COALESCE(o.game_type, 'unknown') = ?3)
           AND (?5 IS NULL OR o.player_count = ?5)
+          AND (?6 IS NULL OR o.params_hash = ?6)
         ORDER BY o.recorded_at DESC
         LIMIT ?4
         ",
-    )
+    ))
     .bind(filter.engine)
     .bind(filter.source)
     .bind(filter.game_type)
     .bind(limit)
     .bind(filter.player_count)
+    .bind(filter.params_hash)
     .fetch_all(pool)
     .await
     {
@@ -1675,6 +1736,11 @@ pub async fn get_stats_history(
                         recorded_at: r.get("recorded_at"),
                         params_hash: r.try_get("params_hash").unwrap_or(None),
                         engine_version: r.try_get("engine_version").unwrap_or(None),
+                        placement: r.get("placement"),
+                        death_turn: r.get("death_turn"),
+                        death_cause: r.get("death_cause"),
+                        rating_after: r.get("rating_after"),
+                        rating_delta: r.get("rating_delta"),
                         cumulative_wins: cum_wins,
                         cumulative_games: cum_games,
                         cumulative_win_rate: format!("{win_rate:.1}"),
@@ -1692,6 +1758,143 @@ pub async fn get_stats_history(
             Err("Failed to query stats history".to_string())
         }
     }
+}
+
+/// How our snakes die in Arena games with complete facts.
+pub async fn get_death_stats(
+    pool: &SqlitePool,
+    filter: &OutcomeFilter<'_>,
+) -> Result<responses::DeathStats, String> {
+    // Rows are `(kind, key, count)`: one `total` row, then one per cause and per bucket.
+    let rows = sqlx::query(
+        r"
+        WITH d AS (
+          SELECT ag.death_turn, ag.death_cause
+          FROM outcomes o
+          JOIN arena_games ag ON ag.engine = o.engine AND ag.game_id = o.game_id
+          WHERE ag.status = 'complete'
+            AND (?1 IS NULL OR o.engine = ?1)
+            AND (?2 IS NULL OR COALESCE(o.source, 'unknown') = ?2)
+            AND (?3 IS NULL OR COALESCE(o.game_type, 'unknown') = ?3)
+            AND (?4 IS NULL OR o.player_count = ?4)
+            AND (?5 IS NULL OR o.params_hash = ?5))
+        SELECT 'games' AS kind, NULL AS cause, NULL AS start, COUNT(*) AS n FROM d
+        UNION ALL
+        SELECT 'survived', NULL, NULL, COUNT(*) FROM d WHERE death_turn IS NULL
+        UNION ALL
+        SELECT 'cause', death_cause, NULL, COUNT(*) FROM d
+          WHERE death_cause IS NOT NULL GROUP BY death_cause
+        UNION ALL
+        SELECT 'bucket', NULL, death_turn / 25 * 25, COUNT(*) FROM d
+          WHERE death_turn IS NOT NULL GROUP BY death_turn / 25 * 25
+        ",
+    )
+    .bind(filter.engine)
+    .bind(filter.source)
+    .bind(filter.game_type)
+    .bind(filter.player_count)
+    .bind(filter.params_hash)
+    .fetch_all(pool)
+    .await
+    .map_err(|e| sql_err("query death stats", &e))?;
+
+    let mut stats = responses::DeathStats {
+        games: 0,
+        survived: 0,
+        causes: Vec::new(),
+        turn_buckets: Vec::new(),
+    };
+    for r in &rows {
+        let n: i64 = r.get("n");
+        match r.get::<&str, _>("kind") {
+            "games" => stats.games = n,
+            "survived" => stats.survived = n,
+            "cause" => stats.causes.push(responses::DeathCauseCount {
+                cause: r.get("cause"),
+                count: n,
+            }),
+            _ => stats.turn_buckets.push(responses::TurnBucket {
+                start: r.get("start"),
+                count: n,
+            }),
+        }
+    }
+    stats
+        .causes
+        .sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.cause.cmp(&b.cause)));
+    stats.turn_buckets.sort_by_key(|b| b.start);
+    Ok(stats)
+}
+
+/// Arena rating history per (engine, leaderboard), each oldest first.
+///
+/// `game_type` and `player_count` filter on the leaderboard. Ratings only
+/// exist for Arena games, so any other `source` gives no series. Points whose
+/// leaderboard metadata has not been fetched yet are left out.
+pub async fn get_rating_series(
+    pool: &SqlitePool,
+    filter: &OutcomeFilter<'_>,
+) -> Result<responses::RatingSeriesResponse, String> {
+    if filter
+        .source
+        .is_some_and(|s| s != GameSource::OfficialArena.as_str())
+    {
+        return Ok(responses::RatingSeriesResponse { series: Vec::new() });
+    }
+    let rows = sqlx::query(concat!(
+        with_rated!(),
+        r"
+        SELECT rated.engine, rated.leaderboard_id, lb.name, lb.game_type, lb.match_size,
+               rated.created_at_us, rated.season_id, rated.display_score, rated.smoothed_score,
+               rated.delta, o.game_id, o.params_hash
+        FROM rated
+        JOIN arena_leaderboards lb ON lb.leaderboard_id = rated.leaderboard_id
+        LEFT JOIN arena_games ag
+          ON ag.engine = rated.engine AND ag.created_at_us = rated.created_at_us
+        LEFT JOIN outcomes o ON o.engine = ag.engine AND o.game_id = ag.game_id
+        WHERE (?1 IS NULL OR rated.engine = ?1)
+          AND (?2 IS NULL OR lb.game_type = ?2)
+          AND (?3 IS NULL OR lb.match_size = ?3)
+          AND (?4 IS NULL OR o.params_hash = ?4)
+        ORDER BY rated.engine, rated.leaderboard_id, rated.created_at_us
+        ",
+    ))
+    .bind(filter.engine)
+    .bind(filter.game_type)
+    .bind(filter.player_count)
+    .bind(filter.params_hash)
+    .fetch_all(pool)
+    .await
+    .map_err(|e| sql_err("query rating series", &e))?;
+
+    let mut series: Vec<responses::RatingSeries> = Vec::new();
+    for r in &rows {
+        let engine: String = r.get("engine");
+        let leaderboard_id: String = r.get("leaderboard_id");
+        let point = responses::RatingPointRecord {
+            at: format_arena_time(r.get("created_at_us"))?,
+            season_id: r.get("season_id"),
+            rating: r.get("display_score"),
+            smoothed: r.get("smoothed_score"),
+            delta: r.get("delta"),
+            game_id: r.get("game_id"),
+            params_hash: r.get("params_hash"),
+        };
+        match series.last_mut() {
+            Some(s) if s.engine == engine && s.leaderboard_id == leaderboard_id => {
+                s.points.push(point);
+            }
+            _ => series.push(responses::RatingSeries {
+                engine,
+                leaderboard_id,
+                name: r.get("name"),
+                game_type: Some(r.get::<String, _>("game_type")).into(),
+                players: r.get("match_size"),
+                points: vec![point],
+            }),
+        }
+    }
+    Ok(responses::RatingSeriesResponse { series })
 }
 
 #[cfg(test)]
@@ -1809,6 +2012,8 @@ mod tests {
 
         migrate_outcomes_attribution(&pool).await;
         migrate_outcomes_attribution(&pool).await;
+        // `get_outcomes` joins the Arena tables.
+        create_arena_tables(&pool).await;
 
         let rows = get_outcomes(&pool, Some("standard"), 10, 0).await.unwrap();
         assert_eq!(rows.count, 1);
@@ -1922,7 +2127,7 @@ mod tests {
             engine: None,
             source: Some("unknown"),
             game_type: Some("unknown"),
-            player_count: None,
+            ..Default::default()
         };
         let cmp = get_params_comparison(&pool, &filter, false).await.unwrap();
         assert_eq!(cmp.count, 1);
@@ -2415,5 +2620,267 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(n, 1);
+    }
+
+    fn arena_facts(
+        created_at_us: i64,
+        placement: Option<u32>,
+        death_turn: Option<u32>,
+        death_cause: Option<&str>,
+    ) -> crate::arena::parse::GameFacts {
+        crate::arena::parse::GameFacts {
+            status: crate::arena::parse::GameStatus::Complete,
+            created_at_us: Some(created_at_us),
+            placement,
+            death_turn,
+            death_cause: death_cause.map(str::to_owned),
+        }
+    }
+
+    async fn seed_ratings(
+        pool: &SqlitePool,
+        leaderboard: &str,
+        season: &str,
+        points: &[(i64, f64)],
+    ) {
+        use crate::arena::parse::{RatingPoint, Ratings};
+        let ratings = Ratings {
+            leaderboard_id: leaderboard.into(),
+            season_id: season.into(),
+            points: points
+                .iter()
+                .map(|&(created_at_us, display_score)| RatingPoint {
+                    created_at_us,
+                    display_score,
+                    smoothed_score: display_score - 1.0,
+                })
+                .collect(),
+        };
+        upsert_ratings(pool, "standard", &ratings).await.unwrap();
+    }
+
+    async fn seed_leaderboard(pool: &SqlitePool, id: &str, name: &str, match_size: u32) {
+        let lb = crate::arena::parse::Leaderboard {
+            id: id.into(),
+            name: name.into(),
+            game_type: GameType::Standard,
+            match_size,
+        };
+        upsert_leaderboards(pool, &[lb]).await.unwrap();
+    }
+
+    #[actix_web::test]
+    async fn history_includes_arena_facts() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        seed_outcome(&pool, "g1", GameSource::OfficialArena, Some("me")).await;
+        upsert_arena_game(
+            &pool,
+            "standard",
+            "g1",
+            &arena_facts(2_000, Some(2), Some(364), Some("snake-collision")),
+        )
+        .await
+        .unwrap();
+        seed_ratings(&pool, "lb", "s1", &[(1_000, 50.0), (2_000, 53.5)]).await;
+
+        let h = get_stats_history(&pool, &OutcomeFilter::default(), 10)
+            .await
+            .unwrap();
+        assert_eq!(h.count, 1);
+        let r = &h.data[0];
+        assert_eq!(r.placement, Some(2));
+        assert_eq!(r.death_turn, Some(364));
+        assert_eq!(r.death_cause.as_deref(), Some("snake-collision"));
+        assert_eq!(r.rating_after, Some(53.5));
+        assert_eq!(r.rating_delta, Some(3.5));
+
+        let o = get_outcomes(&pool, None, 10, 0).await.unwrap();
+        assert_eq!(o.data[0].placement, Some(2));
+        assert_eq!(o.data[0].death_turn, Some(364));
+        assert_eq!(o.data[0].death_cause.as_deref(), Some("snake-collision"));
+        assert_eq!(o.data[0].rating_after, Some(53.5));
+        assert_eq!(o.data[0].rating_delta, Some(3.5));
+    }
+
+    #[actix_web::test]
+    async fn rating_delta_resets_per_season() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        seed_leaderboard(&pool, "lb", "Standard", 4).await;
+        seed_ratings(&pool, "lb", "s1", &[(1, 50.0), (2, 52.0)]).await;
+        seed_ratings(&pool, "lb", "s2", &[(3, 40.0)]).await;
+
+        let res = get_rating_series(&pool, &OutcomeFilter::default())
+            .await
+            .unwrap();
+        assert_eq!(res.series.len(), 1);
+        let deltas: Vec<Option<f64>> = res.series[0].points.iter().map(|p| p.delta).collect();
+        assert_eq!(deltas, [None, Some(2.0), None]);
+        let seasons: Vec<&str> = res.series[0]
+            .points
+            .iter()
+            .map(|p| p.season_id.as_str())
+            .collect();
+        assert_eq!(seasons, ["s1", "s1", "s2"]);
+        assert_eq!(
+            res.series[0].points[0].at,
+            "1970-01-01T00:00:00.000001000+00:00"
+        );
+    }
+
+    #[actix_web::test]
+    async fn params_comparison_averages_placement() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        seed_outcome(&pool, "g1", GameSource::OfficialArena, None).await;
+        seed_outcome(&pool, "g2", GameSource::OfficialArena, None).await;
+        for (id, at, placement) in [("g1", 10, 1), ("g2", 20, 3)] {
+            upsert_arena_game(
+                &pool,
+                "standard",
+                id,
+                &arena_facts(at, Some(placement), None, None),
+            )
+            .await
+            .unwrap();
+        }
+        seed_ratings(&pool, "lb", "s1", &[(10, 50.0), (20, 54.0)]).await;
+
+        let rows = get_params_comparison(&pool, &OutcomeFilter::default(), true)
+            .await
+            .unwrap();
+        assert_eq!(rows.count, 1);
+        assert_eq!(rows.data[0].avg_placement, Some(2.0));
+        assert_eq!(rows.data[0].avg_rating_delta, Some(4.0));
+    }
+
+    #[actix_web::test]
+    async fn deaths_counts_causes_and_buckets() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        let games = [
+            ("g1", Some(364), Some("self-collision")),
+            ("g2", Some(30), Some("self-collision")),
+            ("g3", Some(40), Some("head-collision")),
+            ("g4", None, None),
+        ];
+        for (i, (id, turn, cause)) in (1..).zip(games) {
+            seed_outcome(&pool, id, GameSource::OfficialArena, None).await;
+            upsert_arena_game(&pool, "standard", id, &arena_facts(i, Some(1), turn, cause))
+                .await
+                .unwrap();
+        }
+        // Pending games and outcomes without Arena facts are not counted.
+        seed_outcome(&pool, "g5", GameSource::OfficialArena, None).await;
+        upsert_arena_game(
+            &pool,
+            "standard",
+            "g5",
+            &crate::arena::parse::GameFacts {
+                status: crate::arena::parse::GameStatus::Pending,
+                ..arena_facts(5, None, Some(7), Some("wall-collision"))
+            },
+        )
+        .await
+        .unwrap();
+        seed_outcome(&pool, "g6", GameSource::OfficialArena, None).await;
+
+        let d = get_death_stats(&pool, &OutcomeFilter::default())
+            .await
+            .unwrap();
+        assert_eq!(d.games, 4);
+        assert_eq!(d.survived, 1);
+        let causes: Vec<(&str, i64)> = d
+            .causes
+            .iter()
+            .map(|c| (c.cause.as_str(), c.count))
+            .collect();
+        assert_eq!(causes, [("self-collision", 2), ("head-collision", 1)]);
+        let buckets: Vec<(i64, i64)> = d.turn_buckets.iter().map(|b| (b.start, b.count)).collect();
+        assert_eq!(buckets, [(25, 2), (350, 1)]);
+
+        let none = get_death_stats(
+            &pool,
+            &OutcomeFilter {
+                params_hash: Some("0000000000000001"),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(none.games, 0);
+    }
+
+    #[actix_web::test]
+    async fn rating_series_filtered_by_players() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        seed_leaderboard(&pool, "lb4", "Standard", 4).await;
+        seed_leaderboard(&pool, "lb2", "Duels", 2).await;
+        seed_ratings(&pool, "lb4", "s1", &[(1, 50.0), (3, 51.0)]).await;
+        seed_ratings(&pool, "lb2", "s1", &[(2, 30.0)]).await;
+        seed_outcome(&pool, "g1", GameSource::OfficialArena, None).await;
+        upsert_arena_game(
+            &pool,
+            "standard",
+            "g1",
+            &arena_facts(2, Some(1), None, None),
+        )
+        .await
+        .unwrap();
+
+        let all = get_rating_series(&pool, &OutcomeFilter::default())
+            .await
+            .unwrap();
+        assert_eq!(all.series.len(), 2);
+
+        let duels = get_rating_series(
+            &pool,
+            &OutcomeFilter {
+                player_count: Some(2),
+                game_type: Some("standard"),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(duels.series.len(), 1);
+        let s = &duels.series[0];
+        assert_eq!(s.name, "Duels");
+        assert_eq!(s.leaderboard_id, "lb2");
+        assert_eq!(s.game_type, GameType::Standard);
+        assert_eq!(s.players, 2);
+        assert_eq!(s.points.len(), 1);
+        assert_eq!(s.points[0].game_id.as_deref(), Some("g1"));
+        assert_eq!(s.points[0].rating, 30.0);
+        assert_eq!(s.points[0].smoothed, 29.0);
+    }
+
+    #[actix_web::test]
+    async fn rating_series_empty_for_non_arena_source() {
+        let pool = memory_pool().await;
+        run_migrations(&pool).await;
+        seed_leaderboard(&pool, "lb", "Standard", 4).await;
+        seed_ratings(&pool, "lb", "s1", &[(1, 50.0)]).await;
+        let custom = OutcomeFilter {
+            source: Some("custom"),
+            ..Default::default()
+        };
+        assert!(
+            get_rating_series(&pool, &custom)
+                .await
+                .unwrap()
+                .series
+                .is_empty()
+        );
+        let arena = OutcomeFilter {
+            source: Some("official_arena"),
+            ..Default::default()
+        };
+        assert_eq!(
+            get_rating_series(&pool, &arena).await.unwrap().series.len(),
+            1
+        );
     }
 }
