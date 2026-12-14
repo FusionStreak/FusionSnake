@@ -59,6 +59,7 @@ src/                          server binary (fusion-snake)
   stats.rs                    ActiveGames: in-memory tracking of in-progress games
   training.rs                 TrainingLogger: fire-and-forget SQLite writes
   db.rs                       SQLite schema, migrations, and queries
+  arena/                      Optional background fetch of Battlesnake Arena placements, deaths and ratings
   responses.rs                utoipa-annotated response structs
   auth.rs                     X-API-Key validation (constant-time compare)
   logged_json.rs              JSON extractor that logs raw request bodies
@@ -126,12 +127,14 @@ Server-wide routes:
 
 | Route | Auth | Description |
 | --- | --- | --- |
-| `GET /stats`, `/stats/history` | — | Aggregate and per-game statistics. History accepts `source`, `game_type` and `players` filters and returns `params_hash`, `engine_version` and `player_count` per game. A Duel is `game_type=standard&players=2` |
-| `GET /stats/params` | — | Results per params set (`engine`, `source`, `game_type`, `players`, `merge_versions` filters) |
+| `GET /stats`, `/stats/history` | — | Aggregate and per-game statistics. History accepts `source`, `game_type` and `players` filters and returns `params_hash`, `engine_version` and `player_count` per game. A Duel is `game_type=standard&players=2`. Arena games also carry `placement`, `death_turn`, `death_cause`, `rating_after` and `rating_delta` (null until fetched) |
+| `GET /stats/params` | — | Results per params set (`engine`, `source`, `game_type`, `players`, `merge_versions` filters). Rows add `avg_placement` and `avg_rating_delta` |
+| `GET /stats/deaths` | — | Death causes for lost games (`engine`, `source`, `game_type`, `players`, `params_hash` filters) |
+| `GET /stats/rating` | — | Arena rating over time, one series per engine and leaderboard (`engine`, `source`, `game_type`, `players` filters) |
 | `GET /status` | — | Server version, uptime and whether auth is enabled |
 | `GET /status/active-games` | — | Games in progress (optional `?engine=`) |
 | `GET /dashboard/` | — | Web dashboard |
-| `GET /training/turns`, `/training/outcomes`, `/training/summary` | API key | Game data and analytics |
+| `GET /training/turns`, `/training/outcomes`, `/training/summary` | API key | Game data and analytics. Outcomes also carry the Arena fields listed above |
 | `GET /api-doc/openapi.json` | — | OpenAPI spec |
 
 Stats and training endpoints accept an optional `?engine=<name>` filter. Without it, `/stats` sums across all engines.
@@ -157,7 +160,11 @@ Then register it in [`EngineRegistry`](./src/engine_registry.rs): add a field, p
 | `DATABASE_URL` | `sqlite:./data/fusion_snake.db` | SQLite path (WAL mode). Its directory is also where engines keep their files (e.g. params) by default |
 | `SKIP_DASHBOARD_BUILD` | _(unset)_ | Build-time only: any non-empty value other than `0` or `false` embeds a placeholder page instead of building the dashboard |
 | `DASHBOARD_DIST` | _(unset)_ | Build-time only: embed this prebuilt dashboard directory instead of running pnpm |
+| `ARENA_API_TOKEN` | _(unset)_ | Battlesnake Arena API token. Unset disables Arena fetching. The `games.read` permission is enough |
+| `ARENA_SNAKES` | _(unset)_ | Comma-separated `engine=<uuid>` pairs mapping an engine to its Arena snake id. An unknown engine or invalid UUID makes the server exit at startup |
 | `API_KEY` | _(unset)_ | Protects training and config endpoints. Unset means auth is disabled (dev only) |
+
+Arena requests send the token and the User-Agent `FusionSnake/<version> (FusionStreak; +https://github.com/FusionStreak/FusionSnake)`. Only facts about our own snake are stored.
 
 Engines may define their own variables; see each engine's README (e.g. [standard](./crates/fusion-engine-standard/README.md#configuration)).
 
