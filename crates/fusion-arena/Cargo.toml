@@ -11,7 +11,7 @@ description = "Offline match harness for measuring FusionSnake engines"
 fusion-engine-standard = { path = "../fusion-engine-standard" }
 clap = { version = "^4", features = ["derive"] }
 serde = { version = "^1.0.229", features = ["derive"] }
-serde_json = "^1.0.151"
+serde_json = "^1.0.157"
 
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }
