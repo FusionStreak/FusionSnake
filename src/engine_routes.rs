@@ -25,6 +25,7 @@ use log::{error, info};
 use serde::Serialize;
 use sqlx::SqlitePool;
 
+use crate::arena::ArenaQueue;
 use crate::auth;
 use crate::db;
 use crate::logged_json::LoggedJson;
@@ -210,6 +211,7 @@ pub async fn handle_end<E: SnakeEngine + 'static>(
     game_state: LoggedJson<GameState>,
     active_games: Data<ActiveGames>,
     training: Data<TrainingLogger>,
+    arena: Data<Option<ArenaQueue>>,
 ) -> HttpResponse {
     let name = engine.name();
     let (won, is_draw) = logic::end(
@@ -275,6 +277,13 @@ pub async fn handle_end<E: SnakeEngine + 'static>(
         .with_you_id(game_state.you.id.clone()),
     );
     training.log_game_stats(name, turns, food_eaten, won, is_draw);
+
+    // Queues a background fetch; no Arena I/O happens on this request.
+    if source == GameSource::OfficialArena
+        && let Some(queue) = arena.as_ref()
+    {
+        queue.nudge(name, &game_state.game.id);
+    }
 
     HttpResponse::Ok().finish()
 }

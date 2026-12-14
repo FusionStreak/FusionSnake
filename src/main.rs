@@ -10,8 +10,6 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 use utoipa::OpenApi;
 use utoipa::openapi::security::{ApiKey as ApiKeyScheme, ApiKeyValue, SecurityScheme};
 
-// Items are used by the Arena worker in a later task.
-#[allow(dead_code)]
 mod arena;
 mod auth;
 mod dashboard;
@@ -458,6 +456,30 @@ async fn main() -> std::io::Result<()> {
     let engines = engine_registry::EngineRegistry::prime();
     engines.record_params_sets(&pool).await;
 
+    let arena_queue = match arena::ArenaConfig::from_env(&engines.names()) {
+        Ok(Some(config)) => {
+            info!(
+                "Arena enrichment enabled for {} snake(s)",
+                config.snakes.len()
+            );
+            match arena::start(config, pool.clone()) {
+                Ok(queue) => Some(queue),
+                Err(e) => {
+                    log::error!("Invalid Arena configuration: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Ok(None) => {
+            info!("ARENA_API_TOKEN not set; Arena enrichment disabled");
+            None
+        }
+        Err(e) => {
+            log::error!("Invalid Arena configuration: {e}");
+            std::process::exit(1);
+        }
+    };
+
     HttpServer::new(move || {
         // Configure CORS to allow requests from any origin
         let cors = Cors::default()
@@ -475,6 +497,7 @@ async fn main() -> std::io::Result<()> {
             .app_data(Data::new(training_logger.clone()))
             .app_data(Data::new(engines.clone()))
             .app_data(Data::new(server_start))
+            .app_data(Data::new(arena_queue.clone()))
             .app_data(
                 web::JsonConfig::default()
                     .limit(262_144) // 256 KB

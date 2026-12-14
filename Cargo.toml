@@ -40,7 +40,7 @@ actix-web = { version = "^4.14", default-features = false, features = [
     "ws",
 ] }
 actix-cors = "^0.7"
-tokio = { version = "^1", features = ["sync", "fs", "io-util"] }
+tokio = { version = "^1", features = ["sync", "fs", "io-util", "rt", "time", "macros"] }
 futures-util = "^0.3"
 fusion-models = { path = "crates/fusion-models" }
 fusion-core = { path = "crates/fusion-core" }
@@ -53,6 +53,12 @@ tracing-subscriber = { version = "^0.3", features = ["json", "env-filter"] }
 time = { version = "^0.3", features = ["parsing"] }
 utoipa = { version = "6", features = ["actix_extras"] }
 rust-embed = { version = "8", features = ["mime-guess", "debug-embed"] }
+# Arena API client. rustls with bundled webpki roots, so the Docker image needs
+# no CA bundle. 0.12 because 0.13 dropped the webpki-roots feature.
+reqwest = { version = "^0.12", default-features = false, features = [
+    "json",
+    "rustls-tls-webpki-roots",
+] }
 
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }

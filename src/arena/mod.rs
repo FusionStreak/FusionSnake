@@ -1,9 +1,21 @@
-//! Battlesnake Arena integration: configuration parsing.
+//! Battlesnake Arena integration: configuration, the HTTP client and the background worker that
+//! stores facts about our Arena games, ratings and leaderboards.
 
+pub mod client;
 pub mod parse;
+pub mod worker;
 
+use sqlx::SqlitePool;
 use std::collections::HashMap;
 use std::fmt;
+use tokio::sync::mpsc;
+
+/// Arena API base URL.
+pub const BASE_URL: &str = "https://arena.battlesnake.com";
+
+/// Nudges buffered before new ones are dropped. A dropped nudge only delays enrichment until the
+/// next sweep.
+const QUEUE_CAPACITY: usize = 64;
 
 /// User-Agent sent on every Arena request.
 pub const USER_AGENT: &str = concat!(
@@ -46,6 +58,42 @@ impl ArenaConfig {
             snakes: parse_snakes(&raw, engines)?,
         }))
     }
+}
+
+/// Hands finished Arena games to the worker. Never blocks.
+#[derive(Clone)]
+pub struct ArenaQueue(mpsc::Sender<(String, String)>);
+
+impl ArenaQueue {
+    /// Asks the worker to fetch pending games soon. Dropped if the queue is full.
+    pub fn nudge(&self, engine: &str, game_id: &str) {
+        match self.0.try_send((engine.to_owned(), game_id.to_owned())) {
+            Ok(()) => {}
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                log::debug!("Arena queue full; {engine}/{game_id} waits for the next sweep");
+            }
+            Err(mpsc::error::TrySendError::Closed(_)) => {
+                log::warn!("Arena worker stopped; {engine}/{game_id} not queued");
+            }
+        }
+    }
+}
+
+/// Spawns the Arena worker and returns the queue `/end` nudges.
+///
+/// # Errors
+/// Returns a message (never containing the token) if the HTTP client cannot be built.
+pub fn start(config: ArenaConfig, pool: SqlitePool) -> Result<ArenaQueue, String> {
+    let client = client::ArenaClient::new(BASE_URL, &config.token)?;
+    let (tx, rx) = mpsc::channel(QUEUE_CAPACITY);
+    tokio::spawn(worker::run(
+        client,
+        config,
+        pool,
+        rx,
+        worker::Timing::default(),
+    ));
+    Ok(ArenaQueue(tx))
 }
 
 fn is_uuid(s: &str) -> bool {
