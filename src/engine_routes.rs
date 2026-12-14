@@ -271,7 +271,8 @@ pub async fn handle_end<E: SnakeEngine + 'static>(
             max_length_reached,
         )
         .attributed_to(params_hash, env!("CARGO_PKG_VERSION"))
-        .with_player_count(player_count),
+        .with_player_count(player_count)
+        .with_you_id(game_state.you.id.clone()),
     );
     training.log_game_stats(name, turns, food_eaten, won, is_draw);
 
