@@ -45,6 +45,8 @@ export interface ParamsComparisonRow {
   win_rate: number
   avg_turns: number
   avg_max_length: number
+  avg_placement: number | null
+  avg_rating_delta: number | null
   first_played: string
   last_played: string
 }
@@ -68,6 +70,11 @@ export interface StatsHistoryRecord {
   recorded_at: string
   params_hash: string | null
   engine_version: string | null
+  placement: number | null
+  death_turn: number | null
+  death_cause: string | null
+  rating_after: number | null
+  rating_delta: number | null
   cumulative_wins: number
   cumulative_games: number
   cumulative_win_rate: string
@@ -88,4 +95,44 @@ export interface ParamsSetRecord {
 export interface ParamsHistoryResponse {
   data: ParamsSetRecord[]
   count: number
+}
+
+export interface DeathCauseCount {
+  cause: string
+  count: number
+}
+
+export interface TurnBucket {
+  start: number
+  count: number
+}
+
+export interface DeathStats {
+  games: number
+  survived: number
+  causes: DeathCauseCount[]
+  turn_buckets: TurnBucket[]
+}
+
+export interface RatingPointRecord {
+  at: string
+  season_id: string
+  rating: number
+  smoothed: number
+  delta: number | null
+  game_id: string | null
+  params_hash: string | null
+}
+
+export interface RatingSeries {
+  engine: string
+  leaderboard_id: string
+  name: string
+  game_type: GameType
+  players: number
+  points: RatingPointRecord[]
+}
+
+export interface RatingSeriesResponse {
+  series: RatingSeries[]
 }

@@ -2,7 +2,7 @@
   import * as Card from '$lib/components/ui/card'
   import * as Table from '$lib/components/ui/table'
   import * as Tooltip from '$lib/components/ui/tooltip'
-  import { isLowSample, shortHash, timeAgo } from '$lib/format'
+  import { isLowSample, shortHash, signed, timeAgo } from '$lib/format'
   import type { ParamsComparisonRow } from '$lib/types'
 
   let {
@@ -44,6 +44,8 @@
               <Table.Head class="text-right">Win rate</Table.Head>
               <Table.Head class="text-right">Avg turns</Table.Head>
               <Table.Head class="text-right">Avg max length</Table.Head>
+              <Table.Head class="text-right">Avg place</Table.Head>
+              <Table.Head class="text-right">Avg rating Δ</Table.Head>
               <Table.Head>Version</Table.Head>
             </Table.Row>
           </Table.Header>
@@ -78,6 +80,8 @@
                 <Table.Cell class="text-right">{r.win_rate.toFixed(1)}%</Table.Cell>
                 <Table.Cell class="text-right">{r.avg_turns.toFixed(1)}</Table.Cell>
                 <Table.Cell class="text-right">{r.avg_max_length.toFixed(1)}</Table.Cell>
+                <Table.Cell class="text-right">{r.avg_placement === null ? '-' : r.avg_placement.toFixed(1)}</Table.Cell>
+                <Table.Cell class="text-right">{signed(r.avg_rating_delta, 2)}</Table.Cell>
                 <Table.Cell>{mergeVersions ? 'all' : (r.engine_version ?? 'unknown')}</Table.Cell>
               </Table.Row>
             {/each}

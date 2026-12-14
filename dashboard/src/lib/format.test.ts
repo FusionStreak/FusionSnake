@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { parseTime, arenaLink, isLowSample, percent, shortHash, timeAgo } from './format'
+import { parseTime, arenaLink, isLowSample, percent, shortHash, signed, timeAgo } from './format'
 
 describe('format', () => {
   test('arena link only for arena games', () => {
@@ -38,5 +38,15 @@ describe('percent', () => {
 
   test('non-numbers pass through as text', () => {
     expect(percent('n/a')).toBe('n/a')
+  })
+
+})
+
+describe('signed', () => {
+  test('explicit sign', () => {
+    expect(signed(1.54, 1)).toBe('+1.5')
+    expect(signed(-0.3, 1)).toBe('-0.3')
+    expect(signed(0, 2)).toBe('0.00')
+    expect(signed(null, 1)).toBe('-')
   })
 })
