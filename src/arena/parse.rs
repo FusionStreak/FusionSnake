@@ -5,11 +5,38 @@ use serde_json::Value;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-/// Whether a game has finished and has a final frame to read.
+/// The `status` of an `arena_games` row. [`parse_game`] only returns `Complete` or `Pending`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GameStatus {
+    /// Finished, with facts read from the final frame.
     Complete,
+    /// Not finished yet, or the last fetch failed: retried with backoff.
     Pending,
+    /// The Arena answered `404`. Never retried.
+    Missing,
+    /// Still pending after the last allowed attempt. Never retried.
+    Failed,
+}
+
+impl GameStatus {
+    /// The string stored in `arena_games.status`.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Complete => "complete",
+            Self::Pending => "pending",
+            Self::Missing => "missing",
+            Self::Failed => "failed",
+        }
+    }
+
+    /// Parses a stored status string.
+    #[must_use]
+    pub fn from_db(s: &str) -> Option<Self> {
+        [Self::Complete, Self::Pending, Self::Missing, Self::Failed]
+            .into_iter()
+            .find(|st| st.as_str() == s)
+    }
 }
 
 /// Facts about our own snake in one Arena game.

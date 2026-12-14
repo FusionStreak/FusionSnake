@@ -1,13 +1,13 @@
 //! Background worker that fills the Arena tables. Never panics; failures are logged and retried
-//! on the next sweep.
+//! with backoff (see [`db::record_arena_retry`]).
 
 use super::ArenaConfig;
 use super::client::{ArenaClient, ArenaError};
-use super::parse;
+use super::parse::{self, GameStatus};
 use crate::db;
 use log::{debug, warn};
 use sqlx::SqlitePool;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::Receiver;
 use tokio::time::{MissedTickBehavior, interval, sleep};
@@ -92,55 +92,68 @@ pub async fn run(
 }
 
 impl Worker {
-    /// Fetches every pending Arena game, a page at a time, until no unseen game is left.
+    /// Fetches every Arena game that is due, a page at a time, in one pass from oldest to newest.
     async fn enrich_pending(&mut self) {
-        let mut seen = HashSet::new();
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        let mut after: Option<db::PendingArenaGame> = None;
         loop {
-            let page = match db::pending_arena_games(&self.pool, PAGE_SIZE).await {
-                Ok(page) => page,
-                Err(e) => {
-                    warn!("Arena sweep: {e}");
-                    return;
-                }
-            };
-            // Games still pending (or that failed) come back in the next page; skip them so the
-            // sweep ends.
-            let fresh: Vec<_> = page
-                .into_iter()
-                .filter(|g| seen.insert((g.engine.clone(), g.game_id.clone())))
-                .collect();
-            if fresh.is_empty() {
+            let page =
+                match db::pending_arena_games(&self.pool, now, after.as_ref(), PAGE_SIZE).await {
+                    Ok(page) => page,
+                    Err(e) => {
+                        warn!("Arena sweep: {e}");
+                        return;
+                    }
+                };
+            let Some(last) = page.last().cloned() else {
                 return;
+            };
+            for game in &page {
+                if self.enrich_game(game, now).await {
+                    sleep(self.timing.fetch_gap).await;
+                }
             }
-            for game in fresh {
-                self.enrich_game(&game).await;
-                sleep(self.timing.fetch_gap).await;
-            }
+            after = Some(last);
         }
     }
 
-    async fn enrich_game(&self, game: &db::PendingArenaGame) {
+    /// Fetches one game and stores what it learned. Returns `false` if it made no request.
+    async fn enrich_game(&self, game: &db::PendingArenaGame, now: i64) -> bool {
         let (engine, id) = (&game.engine, &game.game_id);
-        match self.client.get_json(&format!("/api/games/{id}")).await {
-            Ok(json) => {
-                let our_name = self.our_names.get(engine).map(String::as_str);
-                match parse::parse_game(&json, game.you_id.as_deref(), our_name) {
-                    Ok(facts) => {
-                        if let Err(e) = db::upsert_arena_game(&self.pool, engine, id, &facts).await
-                        {
-                            warn!("Arena game {engine}/{id}: {e}");
-                        }
-                    }
-                    Err(e) => warn!("Arena game {engine}/{id}: {e}"),
-                }
+        let our_name = self.our_names.get(engine).map(String::as_str);
+        if game.you_id.is_none() && our_name.is_none() {
+            // A legacy game could not find us in the final frame yet. Leave it without a row so it
+            // is fetched once the ratings refresh has learned our Arena name.
+            debug!("Arena game {engine}/{id}: our name is not known yet; skipped");
+            return false;
+        }
+        let retry = |why: String| async move {
+            match db::record_arena_retry(&self.pool, engine, id, now).await {
+                Ok(GameStatus::Failed) => warn!("Arena game {engine}/{id}: {why}; giving up"),
+                Ok(_) => warn!("Arena game {engine}/{id}: {why}; will retry"),
+                Err(e) => warn!("Arena game {engine}/{id}: {why}; {e}"),
             }
+        };
+        match self.client.get_json(&format!("/api/games/{id}")).await {
+            Ok(json) => match parse::parse_game(&json, game.you_id.as_deref(), our_name) {
+                Ok(facts) if facts.status == GameStatus::Pending => {
+                    retry("not complete yet".to_owned()).await;
+                }
+                Ok(facts) => {
+                    if let Err(e) = db::upsert_arena_game(&self.pool, engine, id, &facts).await {
+                        warn!("Arena game {engine}/{id}: {e}");
+                    }
+                }
+                Err(e) => retry(e).await,
+            },
             Err(ArenaError::NotFound) => {
                 if let Err(e) = db::mark_arena_game_missing(&self.pool, engine, id).await {
                     warn!("Arena game {engine}/{id}: {e}");
                 }
             }
-            Err(ArenaError::Http(e)) => warn!("Arena game {engine}/{id}: {e}"),
+            Err(ArenaError::Http(e)) => retry(e).await,
         }
+        true
     }
 
     async fn refresh_all_ratings(&mut self) {
