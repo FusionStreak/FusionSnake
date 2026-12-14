@@ -111,11 +111,7 @@ pub async fn handle_start<E: SnakeEngine + 'static>(
     let name = engine.name();
     logic::start(name, &game_state.game);
 
-    let source = GameSource::from_user_agent(
-        req.headers()
-            .get(actix_web::http::header::USER_AGENT)
-            .and_then(|v| v.to_str().ok()),
-    );
+    let source = request_source(&req);
     let game_type = GameType::from_game(&game_state.game);
 
     let start_hash = params_hash(&engine.get_params().await);
@@ -196,6 +192,15 @@ pub(crate) fn params_hash<P: Serialize>(params: &P) -> Option<u64> {
     }))
 }
 
+/// Where a request came from, by its `User-Agent`.
+fn request_source(req: &HttpRequest) -> GameSource {
+    GameSource::from_user_agent(
+        req.headers()
+            .get(actix_web::http::header::USER_AGENT)
+            .and_then(|v| v.to_str().ok()),
+    )
+}
+
 #[utoipa::path(
     post,
     path = "/{engine}/end",
@@ -207,6 +212,7 @@ pub(crate) fn params_hash<P: Serialize>(params: &P) -> Option<u64> {
     )
 )]
 pub async fn handle_end<E: SnakeEngine + 'static>(
+    req: HttpRequest,
     engine: Data<E>,
     game_state: LoggedJson<GameState>,
     active_games: Data<ActiveGames>,
@@ -250,10 +256,11 @@ pub async fn handle_end<E: SnakeEngine + 'static>(
             game.game_type,
             game.max_length_reached,
         ),
+        // Not tracked (e.g. started before a restart): the request itself still says who sent it.
         None => (
             game_state.turn.cast_unsigned(),
             0,
-            GameSource::Unknown,
+            request_source(&req),
             GameType::from_game(&game_state.game),
             game_state.you.length,
         ),
@@ -406,7 +413,18 @@ pub async fn handle_config_history<E: SnakeEngine + 'static>(
 
 #[cfg(test)]
 mod tests {
-    use super::params_hash;
+    use super::{GameSource, params_hash, request_source};
+    use actix_web::test::TestRequest;
+
+    #[test]
+    fn request_source_reads_user_agent() {
+        let arena = TestRequest::default()
+            .insert_header(("User-Agent", "BattlesnakeArena/1.0"))
+            .to_http_request();
+        assert_eq!(request_source(&arena), GameSource::OfficialArena);
+        let bare = TestRequest::default().to_http_request();
+        assert_eq!(request_source(&bare), GameSource::Unknown);
+    }
 
     #[test]
     fn params_hash_is_stable_and_detects_changes() {
