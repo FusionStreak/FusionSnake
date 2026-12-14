@@ -1,0 +1,38 @@
+[
+  {
+    "id": "d692fd01-5376-4060-8c4c-91dc2ecfe3ba",
+    "name": "Standard 11x11",
+    "game_type": "Standard",
+    "board_size": "11x11",
+    "match_size": 4,
+    "active": true,
+    "created_at": "2026-02-25T14:38:23.543577Z"
+  },
+  {
+    "id": "77212f22-20f5-4e0c-8db6-78844318a9bc",
+    "name": "Duels 11x11",
+    "game_type": "Standard",
+    "board_size": "11x11",
+    "match_size": 2,
+    "active": true,
+    "created_at": "2026-09-22T02:01:31.117613Z"
+  },
+  {
+    "id": "77ce41bf-12ad-4eac-bac2-b11939fb9b18",
+    "name": "Royale 11x11",
+    "game_type": "Royale",
+    "board_size": "11x11",
+    "match_size": 4,
+    "active": true,
+    "created_at": "2026-09-22T02:01:31.117613Z"
+  },
+  {
+    "id": "2997e28a-83a0-41e0-a203-d42108cfe450",
+    "name": "Constrictor 11x11",
+    "game_type": "Constrictor",
+    "board_size": "11x11",
+    "match_size": 4,
+    "active": true,
+    "created_at": "2026-09-30T11:09:38.527620Z"
+  }
+]

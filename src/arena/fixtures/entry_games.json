@@ -1,0 +1,90 @@
+[
+  {
+    "id": "a53b69a8-6503-458c-874a-689afe9e137a",
+    "status": "finished",
+    "winner": "aaaaaaaa-aaaa-4aaa-8aaa-000000000002",
+    "snakes": [
+      {
+        "id": "aaaaaaaa-aaaa-4aaa-8aaa-000000000001",
+        "name": "opponent-1",
+        "owner": "opponent-1",
+        "owner_name": "opponent-1",
+        "deleted": false,
+        "placement": 3
+      },
+      {
+        "id": "aaaaaaaa-aaaa-4aaa-8aaa-000000000002",
+        "name": "opponent-2",
+        "owner": "opponent-2",
+        "owner_name": "opponent-2",
+        "deleted": false,
+        "placement": 1
+      },
+      {
+        "id": "aaaaaaaa-aaaa-4aaa-8aaa-000000000003",
+        "name": "opponent-3",
+        "owner": "opponent-3",
+        "owner_name": "opponent-3",
+        "deleted": false,
+        "placement": 4
+      },
+      {
+        "id": "52bbc1d4-c9b2-47c8-8952-7e05339bbf9b",
+        "name": "FusionSnake",
+        "owner": "FusionStreak",
+        "owner_name": "FusionStreak",
+        "deleted": false,
+        "placement": 2
+      }
+    ],
+    "board": "11x11",
+    "game_type": "Standard",
+    "created_at": "2026-12-14T01:12:12.279323Z",
+    "updated_at": "2026-12-14T01:15:02.994320Z",
+    "finished_at": "2026-12-14T01:15:02.493378Z"
+  },
+  {
+    "id": "7e7ebbba-ec8d-4a53-ac3f-a1523cae164f",
+    "status": "finished",
+    "winner": "aaaaaaaa-aaaa-4aaa-8aaa-000000000001",
+    "snakes": [
+      {
+        "id": "52bbc1d4-c9b2-47c8-8952-7e05339bbf9b",
+        "name": "FusionSnake",
+        "owner": "FusionStreak",
+        "owner_name": "FusionStreak",
+        "deleted": false,
+        "placement": 4
+      },
+      {
+        "id": "aaaaaaaa-aaaa-4aaa-8aaa-000000000001",
+        "name": "opponent-1",
+        "owner": "opponent-1",
+        "owner_name": "opponent-1",
+        "deleted": false,
+        "placement": 1
+      },
+      {
+        "id": "aaaaaaaa-aaaa-4aaa-8aaa-000000000004",
+        "name": "opponent-4",
+        "owner": "opponent-4",
+        "owner_name": "opponent-4",
+        "deleted": false,
+        "placement": 2
+      },
+      {
+        "id": "aaaaaaaa-aaaa-4aaa-8aaa-000000000003",
+        "name": "opponent-3",
+        "owner": "opponent-3",
+        "owner_name": "opponent-3",
+        "deleted": false,
+        "placement": 3
+      }
+    ],
+    "board": "11x11",
+    "game_type": "Standard",
+    "created_at": "2026-12-14T00:57:45.729471Z",
+    "updated_at": "2026-12-14T01:01:18.219444Z",
+    "finished_at": "2026-12-14T01:01:17.627930Z"
+  }
+]

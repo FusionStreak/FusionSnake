@@ -1,0 +1,23 @@
+{
+  "leaderboard_id": "d692fd01-5376-4060-8c4c-91dc2ecfe3ba",
+  "season_id": "s1",
+  "battlesnake_id": "52bbc1d4-c9b2-47c8-8952-7e05339bbf9b",
+  "smoothed_window_days": 7,
+  "points": [
+    {
+      "game_created_at": "2026-12-09T03:26:18.443855Z",
+      "display_score": 49.27748930266846,
+      "smoothed_score": 47.437231557642306
+    },
+    {
+      "game_created_at": "2026-12-14T01:12:12.279323Z",
+      "display_score": 49.4031866961256,
+      "smoothed_score": 47.44136703801971
+    },
+    {
+      "game_created_at": "2026-12-09T03:55:07.987253Z",
+      "display_score": 49.55873475490644,
+      "smoothed_score": 47.44571530324372
+    }
+  ]
+}

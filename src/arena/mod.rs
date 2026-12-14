@@ -1,5 +1,7 @@
 //! Battlesnake Arena integration: configuration parsing.
 
+pub mod parse;
+
 use std::collections::HashMap;
 use std::fmt;
 
